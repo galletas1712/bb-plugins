@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { hostContract, type ChangedFile, type GhPrStatus } from "./host-contract";
-import { fetchPullRequestStack } from "./stack-fetch";
+import { fetchPullRequestStack, probeStacks } from "./stack-fetch";
 import { fetchOwnPullRequests } from "./own-prs";
 import { fetchPrStatuses } from "./pr-statuses";
 import { editBody, readDescription } from "./lib/github-edit";
@@ -297,6 +297,9 @@ export default experimental_defineHostEntry({
     gh_pr_statuses({ prs }) { return fetchPrStatuses(run, prs); },
     async gh_stack(input) {
       return { stack: await fetchPullRequestStack(run, input) };
+    },
+    async gh_stack_probe({ prs }) {
+      return { prs: await probeStacks(run, prs) };
     },
     async gh_resolve({ threadId, resolve }) {
       const mutation = resolve

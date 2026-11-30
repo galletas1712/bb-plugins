@@ -796,12 +796,19 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function readPrStatus(owner: string, repo: string, number: number, hostId: string, force = false): Promise<PrStatus> {
-    const cached = prStatuses.get(prKey({ owner, repo, number }));
-    if (!force && cached && Date.now() - cached.fetchedAt < SYNC_EVERY_MS) return cached.pr;
+    const key = prKey({ owner, repo, number });
+    const cached = () => {
+      const entry = prStatuses.get(key);
+      return !force && entry && Date.now() - entry.fetchedAt < SYNC_EVERY_MS ? entry.pr : undefined;
+    };
+    // Saved PRs share the batched scan instead of one request each.
+    if (!force && !cached() && q.reviewByKey.get(owner, repo, number) !== undefined) await scanPrStatuses().catch(() => undefined);
+    const hit = cached();
+    if (hit) return hit;
     const request = ++statusRequest;
     const pr = rememberStatus(owner, repo, await host.call("gh_pr_status", { owner, repo, number }, { hostId }), request);
     reconcileStatus(owner, repo, pr);
-    patchStackStatuses(new Map([[prKey({ owner, repo, number }), pr]]));
+    patchStackStatuses(new Map([[key, pr]]));
     return pr;
   }
 
@@ -976,9 +983,32 @@ export default async function plugin(bb: BbPluginApi) {
     void refreshStack(row).catch((cause: unknown) => reportSyncError(row.id, cause));
   }
 
+  const stackProbes = new Set<string>();
   function discoverStacks(rows: ReviewRow[]): void {
+    const byHost = new Map<string, ReviewRow[]>();
     for (const row of rows) {
-      void refreshStack(row).catch((cause: unknown) => reportSyncError(row.id, cause));
+      if (stacks.forPr(row.owner, row.repo, row.number) !== undefined) {
+        void refreshStack(row).catch((cause: unknown) => reportSyncError(row.id, cause));
+      } else if (!stackFresh(row.owner, row.repo, row.number) && !stackProbes.has(row.id)) {
+        stackProbes.add(row.id);
+        byHost.set(row.host_id, [...byHost.get(row.host_id) ?? [], row]);
+      }
+    }
+    for (const [hostId, group] of byHost) for (let offset = 0; offset < group.length; offset += 50) void probeStacks(hostId, group.slice(offset, offset + 50));
+  }
+
+  /** Most PRs have no stack. One batched query finds them, and only stacked or unknown PRs need the full lookup. */
+  async function probeStacks(hostId: string, rows: ReviewRow[]): Promise<void> {
+    const stacked = new Map<string, boolean | null>();
+    try {
+      const result = await host.call("gh_stack_probe", { prs: rows.map(({ owner, repo, number }) => ({ owner, repo, number })) }, { hostId });
+      for (const pr of result.prs) stacked.set(prKey(pr), pr.stacked);
+    } catch { /* Each PR falls back to the full lookup, which records its own failure. */ }
+    for (const row of rows) {
+      stackProbes.delete(row.id);
+      if (stacked.get(prKey(row)) === false) {
+        if (q.reviewByKey.get(row.owner, row.repo, row.number) !== undefined && stacks.forPr(row.owner, row.repo, row.number) === undefined) storeStack(row.owner, row.repo, row.number, null, hostId);
+      } else void refreshStack(row).catch((cause: unknown) => reportSyncError(row.id, cause));
     }
   }
 

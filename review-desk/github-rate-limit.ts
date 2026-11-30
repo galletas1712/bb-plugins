@@ -35,12 +35,15 @@ function limitResponse(result: Result, headers: ResponseHeaders[], now: number) 
     || errors.some((error) => [error?.type, error?.code, error?.extensions?.code].some((code) => code === "RATE_LIMIT" || code === "RATE_LIMITED" || code === "graphql_rate_limit") || rateMessage.test(error?.message ?? ""))
     || result.code !== 0 && (rateMessage.test(`${result.stderr}\n${message}`) || /\bHTTP 429\b/i.test(result.stderr));
   let retryAt = now;
+  // Name the exhausted quota, or the secondary limit, so the cause shows in logs.
+  const exhausted = headers.find(({ values }) => values.get("x-ratelimit-remaining") === "0")?.values.get("x-ratelimit-resource");
+  const reason = exhausted ? `${exhausted} quota exhausted` : headers.length ? `secondary limit, HTTP ${headers.at(-1)!.status}` : null;
   for (const { values } of headers) {
     const retry = values.get("retry-after");
     if (retry) retryAt = Math.max(retryAt, /^\d+(?:\.\d+)?$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry) || now);
     if (values.get("x-ratelimit-remaining") === "0") retryAt = Math.max(retryAt, Number(values.get("x-ratelimit-reset")) * 1000 || now);
   }
-  return { limited, retryAt };
+  return { limited, retryAt, reason };
 }
 
 /** One cooldown for all GitHub work on this host, including fallback requests.
@@ -50,7 +53,8 @@ export function withGitHubBackoff(execute: Run, { now = Date.now, random = Math.
   let retryAt = 0;
   let generation = 0;
   let probing = false;
-  const paused = () => new Error(failures ? `GitHub rate limit reached. Requests paused until ${new Date(retryAt).toISOString()}. Cached reviews remain available.` : "GitHub rate limit reached. Refresh to retry.");
+  let reason: string | null = null;
+  const paused = () => new Error(failures ? `GitHub rate limit reached${reason ? ` (${reason})` : ""}. Requests paused until ${new Date(retryAt).toISOString()}. Cached reviews remain available.` : "GitHub rate limit reached. Refresh to retry.");
   return async (cmd, args, options = {}) => {
     if (cmd !== "gh") return execute(cmd, args, options);
     if (failures && (now() < retryAt || probing)) throw paused();
@@ -69,6 +73,7 @@ export function withGitHubBackoff(execute: Run, { now = Date.now, random = Math.
           failures = Math.min(failures + 1, 5);
           const delay = Math.min(900_000, 60_000 * 2 ** (failures - 1) * (1 + random() * 0.1));
           retryAt = Math.max(now() + delay, limit.retryAt);
+          reason = limit.reason;
           generation++;
           probing = false;
         } else if (failures) retryAt = Math.max(retryAt, limit.retryAt);

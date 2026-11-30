@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchPullRequestStack, type GhRun } from "./stack-fetch.ts";
+import { fetchPullRequestStack, probeStacks, type GhRun } from "./stack-fetch.ts";
 
 const pageInfo = (endCursor: string | null = null) => ({ hasNextPage: endCursor !== null, endCursor });
 const result = (value: unknown) => ({ stdout: JSON.stringify(value), stderr: "", code: 0 });
@@ -163,4 +163,19 @@ test("metadata polling paginates stack membership without downloading file lists
   assert.equal(stack?.entries[1].additions, 20);
   assert.equal(stack?.entries[1].reviewDecision, "APPROVED");
   assert.deepEqual(stack?.entries[1].files, []);
+});
+
+test("one query probes stack membership and leaves failed PRs unknown", async () => {
+  const refs = [1, 2, 3, 4].map((number) => ({ owner: "o", repo: number === 4 ? "other" : "r", number }));
+  let calls = 0;
+  const result = await probeStacks(async (cmd, args) => {
+    calls++;
+    const query = args.find((arg) => arg.startsWith("query="))!;
+    assert.equal((query.match(/stack \{ number \}/g) ?? []).length, 4);
+    return { stdout: JSON.stringify({ data: { r0: { pullRequest: { stack: { number: 7 } } }, r1: { pullRequest: { stack: null } }, r2: { pullRequest: { stack: null } }, r3: null }, errors: [{ path: ["r2", "pullRequest", "stack"] }, { path: ["r3"] }] }), stderr: "", code: 1 };
+  }, refs);
+  assert.equal(calls, 1);
+  assert.deepEqual(result.map((pr) => pr.stacked), [true, false, null, null]);
+  const failed = await probeStacks(async () => ({ stdout: "", stderr: "HTTP 502", code: 1 }), refs);
+  assert.deepEqual(failed.map((pr) => pr.stacked), [null, null, null, null]);
 });

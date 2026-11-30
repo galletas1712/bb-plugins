@@ -59,6 +59,7 @@ async function fixture() {
       case "gh_threads": await onThreads?.(); return { threads: [] };
       case "gh_conversation": onConversation?.(); return { comments: [], reviews: [], events: [] };
       case "gh_stack": await onStack?.(); return { stack: args.stackNumber !== null || snapshot?.entries.some((entry) => entry.number === args.number) ? snapshot : null };
+      case "gh_stack_probe": return { prs: args.prs.map((ref: { owner: string; repo: string; number: number }) => ({ ...ref, stacked: snapshot?.entries.some((entry) => entry.number === ref.number) ?? false })) };
       default: throw new Error(`unexpected host call ${method}`);
     }
   } });
@@ -465,17 +466,32 @@ test("a manual refresh waits for a normal sync and then fetches the latest push"
     const first = await f.open(1);
     let entered!: () => void;
     const pending = new Promise<void>((resolve) => { entered = resolve; });
-    f.onStatus(() => new Promise<void>((resolve) => { release = resolve; entered(); }));
+    // A normal sync reads status from the shared batched scan.
+    f.onBatch(() => new Promise<void>((resolve) => { release = resolve; entered(); }));
     Date.now = () => now() + 20_000;
     await f.rpc("reviews_get", { reviewId: first.id });
     await pending;
     const manual = f.rpc("reviews_sync", { reviewId: first.id });
     f.setPr(1, { headRefOid: "pushed-head" });
-    f.onStatus(undefined); release();
+    f.onBatch(undefined); release();
     const result = await manual as any;
     assert.equal(result.review.headSha, "pushed-head");
     assert.equal(result.headChanged, true);
   } finally { release?.(); Date.now = now; await f.harness.lifecycle.dispose(); }
+});
+
+test("polling syncs share one batched status scan instead of a status request per PR", async () => {
+  const f = await fixture(); const now = Date.now;
+  try {
+    const reviews = [await f.open(1), await f.open(2), await f.open(3)];
+    const before = f.calls.length;
+    Date.now = () => now() + 20_000;
+    for (const review of reviews) await f.rpc("reviews_get", { reviewId: review.id });
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    const methods = f.calls.slice(before).map((call) => call.method);
+    assert.equal(methods.filter((method) => method === "gh_pr_statuses").length, 1);
+    assert.equal(methods.includes("gh_pr_status"), false);
+  } finally { Date.now = now; await f.harness.lifecycle.dispose(); }
 });
 
 const ownPr = (number: number, repo = "r"): OwnPrs["prs"][number] => ({ owner: "o", repo, number, title: `Own PR ${number}`, state: "OPEN", isDraft: false, headSha: `head-${number}`, additions: number, deletions: 0, reviewDecision: null, updatedAt: "2026-10-07T00:00:00Z" });
@@ -1032,11 +1048,12 @@ test("standalone stack discovery is cached for a minute instead of repeating on 
   let clock = now(); Date.now = () => clock;
   try {
     f.setStack(null); await f.open(1);
-    const count = () => f.calls.filter((c) => c.method === "gh_stack").length;
-    assert.equal(count(), 1);
+    const count = (method: string) => f.calls.filter((c) => c.method === method).length;
+    assert.equal(count("gh_stack"), 1);
     clock += 20_000; await f.list(); await new Promise<void>((r) => setImmediate(r));
-    assert.equal(count(), 1);
+    assert.equal(count("gh_stack") + count("gh_stack_probe"), 1);
+    // Later discovery batches standalone PRs into one probe instead of a full lookup each.
     clock += 41_000; await f.list(); await new Promise<void>((r) => setImmediate(r));
-    assert.equal(count(), 2);
+    assert.deepEqual([count("gh_stack"), count("gh_stack_probe")], [1, 1]);
   } finally { Date.now = now; await f.harness.lifecycle.dispose(); }
 });

@@ -285,6 +285,11 @@ export const hostContract = defineRpcContract({
     }),
     output: z.object({ stack: prStackSchema.nullable() }),
   },
+  /** Batch check of native stack membership. stacked is null when GitHub could not answer for that PR. */
+  gh_stack_probe: {
+    input: z.object({ prs: z.array(prRefSchema).max(50) }),
+    output: z.object({ prs: z.array(prRefSchema.extend({ stacked: z.boolean().nullable() })) }),
+  },
 
 });
 export type HostContract = typeof hostContract;

@@ -509,6 +509,25 @@ async function inferStack(run: GhRun, owner: string, repo: string, seed: number,
 }
 
 /**
+ * One query reports whether each PR belongs to a native GitHub stack. stacked is null
+ * when GitHub reported an error for that PR, so callers fall back to the full lookup.
+ */
+export async function probeStacks(run: GhRun, prs: { owner: string; repo: string; number: number }[]) {
+  if (prs.length === 0) return [];
+  const query = `query { ${prs.map((pr, index) => `r${index}: repository(owner: ${JSON.stringify(pr.owner)}, name: ${JSON.stringify(pr.repo)}) {
+    pullRequest(number: ${pr.number}) { stack { number } }
+  }`).join("\n")} }`;
+  const result = await run("gh", ["api", "graphql", "-f", `query=${query}`], { allowFailure: true });
+  let response: { data?: Record<string, { pullRequest?: { stack?: unknown } | null } | null> | null; errors?: { path?: unknown[] }[] } = {};
+  try { response = parseJson<typeof response>(result.stdout || "{}"); } catch { /* Every PR stays unknown. */ }
+  const failed = new Set((response.errors ?? []).map((error) => error.path?.[0]));
+  return prs.map((pr, index) => {
+    const node = failed.has(`r${index}`) ? null : response.data?.[`r${index}`]?.pullRequest;
+    return { ...pr, stacked: node ? node.stack != null : null };
+  });
+}
+
+/**
  * Resolve the stack for a PR number or a GitHub stack number.
  * Native GitHub stacks win; a base/head walk is used only when the Stack API
  * is not available on the repo.
