@@ -8,7 +8,7 @@ Runs each thread in its own folder of git worktrees, one per repo you pick from 
 - Every repo gets a new branch `<you>/<thread-slug>`, so a workspace never shares a checkout with anything else.
 - `bb workspaces add <repo>[@<start>]` adds more repos mid-session. Agents can run it themselves.
 - A **Changes** panel tab lists each repo's uncommitted changes or branch commits, with diffs. It also works in threads that use other environments.
-- The plugin never commits or pushes. When the workspace is removed, its folders go away with any uncommitted work, like bb's own Worktree provider. Branches stay, and unarchiving brings the workspace back on them.
+- The plugin never commits or pushes. When an archived thread's workspace is removed, its unsaved work moves to a trash folder and the rest is deleted. Unarchiving brings the workspace back on its branches with that work restored. Trash entries are deleted after 90 days, and `bb workspaces trash` lists them.
 
 ## Good to know
 

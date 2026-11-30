@@ -11,7 +11,8 @@ The thread's working directory is a plain folder. Each subfolder is a git worktr
 - Read a repo's own `AGENTS.md` or `CLAUDE.md` before working in it.
 - The branch tracks nothing. Committing and pushing are your job. Push to whichever remote and branch the task needs, for example `git push -u <remote> HEAD`, or `git push <remote> HEAD:<their-branch>` to update the branch the repo started from.
 - The new-thread picker defaults to the project's most recently created workspace's initial repo selections and start points. Repos added later do not change that default. An empty selection is remembered too.
-- When the workspace is removed, its folders are deleted, uncommitted work included. Commit anything worth keeping. Branches and commits stay in the repos.
+- When the workspace is removed, its unsaved work (uncommitted changes, untracked files that are not ignored, other files in the folder) moves to a trash folder that is kept for 90 days, and unarchiving puts it back. Ignored files are deleted. Commit anything worth keeping. Branches and commits stay in the repos.
+- `bb workspaces check` lists what removal would move to the trash. `bb workspaces trash`, `bb workspaces restore-trash <key>` and `bb workspaces empty-trash` manage the trash.
 
 ## Adding a repo
 
