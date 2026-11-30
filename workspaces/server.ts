@@ -208,7 +208,7 @@ export default async function workspacesPlugin(bb: BbPluginApi): Promise<void> {
         add: cliCommand({
           summary: "Add repos from the project to this thread's workspace",
           description:
-            "Adds a worktree for each repo on the thread's branch, started from a fresh fetch of the repo's upstream default branch, or from <start> when given as <repo>@<start>. A start is a branch, <remote>/<branch>, a tag, a full commit id, #<pr>, or <remote>#<pr>. Repos already in the workspace are left alone.",
+            "Adds a worktree for each repo on the thread's branch, started from a fresh fetch of the repo's upstream default branch, or from <start> when given as <repo>@<start>. A start is a branch, <remote>/<branch>, a tag, a full commit id, or #<n> or <remote>#<n> for a GitHub pull request or GitLab merge request. Repos already in the workspace are left alone.",
           positionals: [
             {
               name: "repos",

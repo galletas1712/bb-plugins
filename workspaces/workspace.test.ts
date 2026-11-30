@@ -150,7 +150,7 @@ describe("pickBranch", () => {
 });
 
 describe("start points", () => {
-  /** alpha's remote gains a branch, a tag, and pull request 7, each one commit past main. */
+  /** alpha's remote gains a branch, a tag, pull request 7, and merge request 8, each one commit past main. */
   function published() {
     const { project, alpha } = multiRepoProject();
     const commit = (name: string) => {
@@ -166,10 +166,12 @@ describe("start points", () => {
     git(alpha, "push", "-q", "origin", "HEAD:refs/tags/v1");
     const pr = commit("pr");
     git(alpha, "push", "-q", "origin", "HEAD:refs/pull/7/head");
+    const mr = commit("mr");
+    git(alpha, "push", "-q", "origin", "HEAD:refs/merge-requests/8/head");
     git(alpha, "checkout", "-q", "main");
     // Only the remote has these now.
     git(alpha, "update-ref", "-d", "refs/remotes/origin/pushed");
-    return { project, alpha, remoteBranch, tag, pr };
+    return { project, alpha, remoteBranch, tag, pr, mr };
   }
 
   it.each([
@@ -178,6 +180,7 @@ describe("start points", () => {
     ["v1", "tag"],
     ["#7", "pr"],
     ["origin#7", "pr"],
+    ["#8", "mr"],
   ] as const)("starts a new branch from %s", async (from, expected) => {
     const repo = published();
 

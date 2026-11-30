@@ -18,7 +18,7 @@ The thread's working directory is a plain folder. Each subfolder is a git worktr
 | Command | Effect |
 | --- | --- |
 | `bb workspaces add <repo...>` | Fetches each repo's upstream default branch and adds a worktree for it on the thread's branch. Repos already present are left alone. |
-| `bb workspaces add <repo>@<start>` | The same, starting from `<start>`: a branch, `<remote>/<branch>` (fetched fresh), a tag, a full commit id, `#<pr>`, or `<remote>#<pr>`. |
+| `bb workspaces add <repo>@<start>` | The same, starting from `<start>`: a branch, `<remote>/<branch>` (fetched fresh), a tag, a full commit id, or `#<n>` or `<remote>#<n>` for a GitHub pull request or GitLab merge request. |
 | `bb workspaces add <repo> --thread <id>` | The same, for another thread or from a terminal. |
 
 An unknown name fails with the list of repos the project offers. The command prints where each repo was added. The generated `AGENTS.md` is updated too, but it is not reread mid-session, so rely on the command's output.

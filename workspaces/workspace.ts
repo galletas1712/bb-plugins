@@ -305,7 +305,7 @@ async function fetchDefaultBranch(repo: Repo, signal?: AbortSignal): Promise<str
 
 /**
  * Resolves a start point to a commit id, fetching what it names:
- * - `#<n>` or `<remote>#<n>`: the pull request's head, from the base remote by default
+ * - `#<n>` or `<remote>#<n>`: the head of GitHub pull request or GitLab merge request n, from the base remote by default
  * - `<remote>/<branch>`: that branch, fetched fresh
  * - anything else: a local branch, tag, or commit, or else a branch, tag, or full commit id fetched from the base remote
  */
@@ -317,7 +317,15 @@ async function resolveFrom(repo: Repo, from: string, signal?: AbortSignal): Prom
     if (pr !== null) {
       const remote = pr[1] || base;
       if (remote === null || !remotes.includes(remote)) throw new Error(`there is no remote ${pr[1] || ""}`.trim());
-      return await fetchCommit(repo, remote, [[`refs/pull/${pr[2]}/head`, null]], signal);
+      return await fetchCommit(
+        repo,
+        remote,
+        [
+          [`refs/pull/${pr[2]}/head`, null],
+          [`refs/merge-requests/${pr[2]}/head`, null],
+        ],
+        signal,
+      );
     }
     const slash = from.indexOf("/");
     if (slash > 0 && remotes.includes(from.slice(0, slash))) {
@@ -349,7 +357,7 @@ async function resolveFrom(repo: Repo, from: string, signal?: AbortSignal): Prom
 /**
  * Fetches the first of `candidates` that `remote` has and returns its
  * commit id. Each is a remote ref and where to keep it, or null to keep
- * nothing, as for a pull request's head.
+ * nothing, as for a pull or merge request's head.
  */
 async function fetchCommit(
   repo: Repo,
@@ -423,7 +431,7 @@ ${rows || "| (none yet) | | |"}
 - "default branch" means a fresh fetch of the repo's default branch on its \`upstream\` remote, or \`origin\` when there is no \`upstream\`.
 - The branch tracks nothing. Commit and push yourself, to whichever remote and branch the task needs, for example \`git push -u <remote> HEAD\`.
 - Before working in a repo, read its own \`AGENTS.md\` or \`CLAUDE.md\` if it has one.
-- To add another repo from the project, run \`bb workspaces add <repo>\` or \`bb workspaces add <repo>@<start>\`. A start is a branch, \`<remote>/<branch>\`, a tag, a commit, or \`#<pr>\`.
+- To add another repo from the project, run \`bb workspaces add <repo>\` or \`bb workspaces add <repo>@<start>\`. A start is a branch, \`<remote>/<branch>\`, a tag, a commit, or \`#<n>\` for a pull or merge request.
 - When this workspace is removed, its folders are deleted, uncommitted work included. Branches and their commits stay in the repos.
 `;
   await writeAtomically(path.join(root, "AGENTS.md"), agents);
