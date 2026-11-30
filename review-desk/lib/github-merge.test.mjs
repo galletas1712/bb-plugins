@@ -87,6 +87,7 @@ test("blocked merges list missing approvals, code owners, conversations and requ
     reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }, { isResolved: false }] },
     commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [
       { name: "build", status: "COMPLETED", conclusion: "FAILURE", isRequired: true },
+      { name: "build", status: "COMPLETED", conclusion: "FAILURE", isRequired: true },
       { name: "lint", status: "IN_PROGRESS", conclusion: null, isRequired: true },
       { name: "docs", status: "COMPLETED", conclusion: "FAILURE", isRequired: false },
       { name: "format", status: "COMPLETED", conclusion: "SKIPPED", isRequired: true },

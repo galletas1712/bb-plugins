@@ -142,14 +142,16 @@ function unmetRequirements(pr: Requirements, rules: BranchRule[]): string[] {
   if (unresolved && reviewRules.some((rule) => rule.required_review_thread_resolution)) blockers.push(`Resolve ${plural(unresolved, "conversation")}.`);
   const reported = pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
   const name = (check: Check) => "name" in check ? check.name : check.context;
+  // A required check can run in several workflows or attempts under one name.
+  const names = (list: Check[]) => [...new Set(list.map(name))].join(", ");
   const checks = reported.filter((check) => check.isRequired);
   const pending = checks.filter((check) => "name" in check ? check.status !== "COMPLETED" : ["PENDING", "EXPECTED"].includes(check.state));
   const failed = checks.filter((check) => !pending.includes(check) && ("name" in check ? !["SUCCESS", "NEUTRAL", "SKIPPED"].includes(check.conclusion ?? "") : check.state !== "SUCCESS"));
   // Ruleset checks that never reported on the head commit are absent from the rollup.
-  const names = new Set(reported.map(name));
-  const missing = [...new Set(rules.flatMap((rule) => rule.type === "required_status_checks" ? rule.parameters?.required_status_checks ?? [] : []).map((check) => check.context))].filter((context) => !names.has(context));
-  if (failed.length) blockers.push(`Required checks failed: ${failed.map(name).join(", ")}.`);
-  if (pending.length) blockers.push(`Required checks pending: ${pending.map(name).join(", ")}.`);
+  const reportedNames = new Set(reported.map(name));
+  const missing = [...new Set(rules.flatMap((rule) => rule.type === "required_status_checks" ? rule.parameters?.required_status_checks ?? [] : []).map((check) => check.context))].filter((context) => !reportedNames.has(context));
+  if (failed.length) blockers.push(`Required checks failed: ${names(failed)}.`);
+  if (pending.length) blockers.push(`Required checks pending: ${names(pending)}.`);
   if (missing.length) blockers.push(`Required checks have not reported: ${missing.join(", ")}.`);
   if (rules.some((rule) => rule.type === "update")) blockers.push("Only users who can bypass the target branch rules can merge into it.");
   return blockers.length ? blockers : ["Required checks or branch rules have not passed."];
