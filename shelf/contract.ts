@@ -39,7 +39,7 @@ const problemSchema = z.discriminatedUnion("status", [
 
 export const blockedSchema = z.object({
   summary: z.string(),
-  // Records saved in an older shape read as not archivable until their next check, within minutes.
+  // Records saved in an older shape read as not archivable until the pass checks them again.
   archivable: z.boolean().default(false),
   environments: z.array(problemSchema),
 });

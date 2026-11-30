@@ -17,6 +17,8 @@ export const MIGRATIONS = [
   `CREATE TABLE active_days (day TEXT PRIMARY KEY)`,
   `CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `ALTER TABLE records ADD COLUMN backlog_at INTEGER`,
+  // Blocked reasons changed shape (archivable, delete verdicts). Check them again on the next pass.
+  `UPDATE records SET checked_at = NULL WHERE blocked IS NOT NULL`,
 ];
 
 interface RecordRow {
