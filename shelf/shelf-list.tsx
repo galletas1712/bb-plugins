@@ -374,7 +374,7 @@ function RowShell({
         className={cn(
           "group/row relative flex items-start gap-1.5 rounded-md py-1.5 pl-1 pr-1.5",
           active ? "bg-sidebar-accent" : "hover:bg-state-hover",
-          swipe.dx !== 0 && "bg-sidebar",
+          swipe.dx === 0 ? "transition-transform duration-150" : "bg-sidebar",
         )}
         style={swipe.dx === 0 ? undefined : { transform: `translateX(${swipe.dx}px)` }}
       >
