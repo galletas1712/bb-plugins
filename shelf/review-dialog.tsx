@@ -1,8 +1,15 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import type { Blocked } from "./model.js";
 
-const KIND_LABEL = { changed: "changed", untracked: "new", extra: "extra file", clone: "own clone" } as const;
+/** Status letters as VS Code shows them, with the long form as a tooltip. */
+const KIND_MARK = {
+  changed: { letter: "M", title: "Changed since the last commit", className: "text-[var(--warning)]" },
+  untracked: { letter: "U", title: "Untracked", className: "text-[var(--success)]" },
+  extra: { letter: "U", title: "Not in a repo", className: "text-[var(--success)]" },
+  clone: { letter: "C", title: "A clone with uncommitted or unpushed work", className: "text-muted-foreground" },
+} as const;
 
 /**
  * What keeps a Done thread from being archived, with the choice to archive
@@ -46,7 +53,9 @@ export function ReviewDialog({
                   {environment.status === "trash"
                     ? environment.entries.map((entry) => (
                         <li key={`${entry.repo}/${entry.path}`} className="flex gap-2">
-                          <span className="w-16 shrink-0 text-muted-foreground">{KIND_LABEL[entry.kind]}</span>
+                          <span title={KIND_MARK[entry.kind].title} className={cn("w-3 shrink-0", KIND_MARK[entry.kind].className)}>
+                            {KIND_MARK[entry.kind].letter}
+                          </span>
                           <span className="truncate">{entry.repo === null ? entry.path : `${entry.repo}/${entry.path}`}</span>
                         </li>
                       ))
