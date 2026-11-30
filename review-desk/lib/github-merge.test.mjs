@@ -85,7 +85,7 @@ test("blocked merges list missing approvals, code owners, conversations and requ
       { asCodeOwner: false, requestedReviewer: { login: "carol" } },
     ] },
     reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }, { isResolved: false }] },
-    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
       { name: "build", status: "COMPLETED", conclusion: "FAILURE", isRequired: true },
       { name: "build", status: "COMPLETED", conclusion: "FAILURE", isRequired: true },
       { name: "lint", status: "IN_PROGRESS", conclusion: null, isRequired: true },
@@ -109,6 +109,23 @@ test("blocked merges list missing approvals, code owners, conversations and requ
   assert.deepEqual(changes.blockers, ["Changes requested by @bob."]);
   const unrequired = await run({ reviewThreads: { nodes: [{ isResolved: false }] } }, [[]]);
   assert.deepEqual(unrequired.blockers, ["Required checks or branch rules have not passed."], "conversations block only when a rule requires resolution");
+});
+
+test("required checks past the first page of 100 are read before reporting them missing", async () => {
+  const page = (nodes, endCursor = null) => ({ pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes });
+  const commits = (contexts) => ({ nodes: [{ commit: { statusCheckRollup: { contexts } } }] });
+  const rules = [[{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "build" }, { context: "DCO" }, { context: "lint" }] } }]];
+  const fake = stub([
+    repository({ ...pr, mergeStateStatus: "BLOCKED", commits: commits(page([{ name: "build", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }], "c1")) }),
+    { data: { repository: { pullRequest: { commits: commits(page([{ context: "DCO", state: "SUCCESS", isRequired: true }], "c2")) } } } },
+    { data: { repository: { pullRequest: { commits: commits(page([{ name: "lint", status: "COMPLETED", conclusion: "FAILURE", isRequired: true }])) } } } },
+  ], rules);
+  const options = await readMergeOptions(fake.run, ref);
+  assert.deepEqual(options.blockers, ["Required checks failed: lint."]);
+  assert.deepEqual(fake.calls.filter((call) => call.payload?.variables.after).map((call) => call.payload.variables.after), ["c1", "c2"]);
+  const clean = stub([repository({ ...pr, commits: commits(page([], "c1")) })]);
+  assert.deepEqual((await readMergeOptions(clean.run, ref)).blockers, []);
+  assert.equal(clean.calls.filter((call) => call.payload).length, 1, "mergeable PRs do not page through checks");
 });
 
 test("GitHub's preferred merge method is used only when the repository and branch permit it", async () => {
