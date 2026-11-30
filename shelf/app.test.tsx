@@ -87,6 +87,7 @@ function render(threads: PluginSidebarThread[], records: ShelfRecord[] = [], sta
     restore: vi.fn((input: { threadId: string }) => input),
   };
   const slot = renderSlot<PluginThreadListProps, typeof rpcContract>(list, props, {
+    threadActions: state.threadActions as never,
     sidebarThreads: { status: "ready", threads, ...state, projects: [{ id: "dynamo", name: "dynamo", isPersonal: false, href: "/p/dynamo", settingsHref: "/p/dynamo/settings" }] },
     rpc: handlers,
     experimental_rpcContract: rpcContract,
@@ -204,6 +205,30 @@ describe("ShelfList", () => {
 
     fireEvent.click(within(rowOf("Thread new")).getByRole("button", { name: "Unarchive" }));
     await waitFor(() => expect(slot.inspection.sdkCalls.some((call) => JSON.stringify(call).includes("unarchive"))).toBe(true));
+  });
+
+  it("opens bb's thread menu on right click, without Archive", async () => {
+    const run = vi.fn(async () => undefined);
+    const entry = (key: string, group: string, label: string, extra: Record<string, unknown> = {}) => ({
+      key,
+      pluginId: key.split("/")[0]!,
+      group,
+      action: { label, icon: "Circle", run, ...extra },
+    });
+    const threadActions = () => [
+      entry("bb--core/rename", "2_organize", "Rename"),
+      entry("shelf/later", "2_organize", "Later", { choices: { items: [{ id: "tomorrow", label: "Tomorrow morning" }] } }),
+      entry("shelf/done", "2_organize", "Done"),
+      entry("bb--core/archive", "4_lifecycle", "Archive"),
+      entry("bb--core/delete", "4_lifecycle", "Delete", { variant: "destructive" }),
+    ];
+    render([thread("a")], [], { threadActions });
+    await screen.findByText("Thread a");
+    fireEvent.contextMenu(rowOf("Thread a"));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Rename", "Later", "Done", "Delete"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Done" }));
+    expect(run).toHaveBeenCalledWith();
   });
 
   it("keeps a row expanded across renders", async () => {

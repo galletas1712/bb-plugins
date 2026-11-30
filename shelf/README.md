@@ -39,7 +39,7 @@ Filing takes one action, and each offers Undo in a toast:
 | Backlog | List | Long swipe right, more than half the row |
 | Done | Check | Swipe left |
 
-The row slides with your finger and shows what letting go would do. Active and Done rows do not swipe. Rows on Later or Backlog also offer **Back to Working**. On a Done row, **Review** lists what blocks the archive. Right click or long press a row for bb's own thread menu, which has Later with more times (in 1 hour, this evening at 18:00, tomorrow, next Monday, in 2 weeks), Backlog, Back to Working, and Done. Other times are a command away: `bb shelf later 2026-12-24T09:00`.
+The row slides with your finger and shows what letting go would do. Active and Done rows do not swipe. Rows on Later or Backlog also offer **Back to Working**. On a Done row, **Review** lists what blocks the archive. Right click or long press a row for bb's thread menu without **Archive**, since archiving goes through Done and its check for unsaved work. The menu in the thread header is bb's own and still has Archive, because plugins cannot remove it. The row menu has Later with more times (in 1 hour, this evening at 18:00, tomorrow, next Monday, in 2 weeks), Backlog, Back to Working, and Done. Other times are a command away: `bb shelf later 2026-12-24T09:00`.
 
 ## Done and archiving
 
