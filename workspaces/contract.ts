@@ -9,7 +9,7 @@ export const repoNameSchema = z.string().regex(SAFE_NAME);
 
 export const repoSpecSchema = z
   .string()
-  .refine(isRepoSpec, "Use <repo> or <repo>@<start>, where a start is a branch, remote/branch, tag, full commit id, or #pr.");
+  .refine(isRepoSpec, "Use <repo> or <repo>@<start>, where a start is a branch, remote/branch, tag, full commit id, or #<n> for a pull or merge request.");
 
 export const repoEntrySchema = z
   .object({ name: repoNameSchema, from: z.string().min(1).nullable() })

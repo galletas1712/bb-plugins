@@ -1,8 +1,9 @@
 /**
  * `<repo>` or `<repo>@<from>`, as typed in the composer or the CLI. `from`
  * is where the repo's new branch starts: a branch, `<remote>/<branch>`, a
- * tag, a full commit id, or a pull request as `#<n>` or `<remote>#<n>`. It
- * never starts with `-`, so git cannot read it as an option.
+ * tag, a full commit id, or a pull or merge request as `#<n>` or
+ * `<remote>#<n>`. It never starts with `-`, so git cannot read it as an
+ * option.
  */
 const REPO_SPEC = /^[A-Za-z0-9_][A-Za-z0-9._-]*(?:@[^\s~^:?*[\\-][^\s~^:?*[\\]*)?$/;
 

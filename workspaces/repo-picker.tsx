@@ -212,7 +212,7 @@ function ScopedRepoPicker({ projectId, target, value, onChange }: PluginEnvironm
                 <input
                   value={from}
                   onChange={(event) => update(name, event.target.value)}
-                  placeholder="default branch, or branch, remote/branch, tag, sha, #pr"
+                  placeholder="default branch, or branch, remote/branch, tag, sha, #pr or #mr"
                   spellCheck={false}
                   className={cn(
                     "mt-1 ml-6 h-7 w-56 max-w-[calc(100%-1.5rem)] rounded-md border bg-transparent px-2 font-mono text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring",
