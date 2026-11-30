@@ -26,23 +26,24 @@ import { useRowSwipe, type SwipeAction } from "./swipe.js";
 const SHELF_LABEL: Record<Shelf, string> = { working: "Working", active: "Active", later: "Later", backlog: "Backlog", done: "Done" };
 const COLLAPSIBLE: ReadonlySet<Shelf> = new Set(["active", "later", "backlog", "done"]);
 /**
- * Each shelf's color, so sections stand apart while scrolling: green for
- * running agents, yellow for Later, orange for Backlog, and gray for Done.
- * Working, the main list, stays plain.
+ * Each shelf's color, filling its section edge to edge so sections stand apart
+ * while scrolling: green for running agents, blue for Working, yellow for
+ * Later, orange for Backlog, and gray for Done. Working is the largest, so its
+ * tint is the lightest.
  */
 const SHELF_TINT: Record<Shelf, string> = {
   active: "bg-[color-mix(in_oklch,var(--success)_8%,transparent)]",
-  working: "",
+  working: "bg-[color-mix(in_oklch,var(--primary)_6%,transparent)]",
   later: "bg-[color-mix(in_oklch,var(--attention)_8%,transparent)]",
   backlog: "bg-[color-mix(in_oklch,var(--warning)_7%,transparent)]",
   done: "bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]",
 };
-const SHELF_INK: Record<Shelf, { label: string; rule: string }> = {
-  active: { label: "text-[var(--success)]", rule: "bg-[color-mix(in_oklch,var(--success)_35%,transparent)]" },
-  working: { label: "text-foreground/80", rule: "bg-border" },
-  later: { label: "text-[var(--attention)]", rule: "bg-[color-mix(in_oklch,var(--attention)_35%,transparent)]" },
-  backlog: { label: "text-[var(--warning)]", rule: "bg-[color-mix(in_oklch,var(--warning)_35%,transparent)]" },
-  done: { label: "text-muted-foreground", rule: "bg-border" },
+const SHELF_INK: Record<Shelf, string> = {
+  active: "text-[var(--success)]",
+  working: "text-foreground/80",
+  later: "text-[var(--attention)]",
+  backlog: "text-[var(--warning)]",
+  done: "text-muted-foreground",
 };
 const COLLAPSED_KEY = "shelf:collapsed";
 const EXPANDED_KEY = "shelf:expanded";
@@ -75,10 +76,10 @@ export function ShelfList({ activeThreadId, onNavigate }: PluginThreadListProps)
   if (status === "loading") return <p className="px-3 py-2 text-sm text-muted-foreground">Loading threads…</p>;
   if (status === "error") return <p className="px-3 py-2 text-sm text-destructive">Could not load threads.</p>;
   return (
-    <div className="flex flex-col gap-2 px-1 pb-3 pt-1">
+    <div className="flex flex-col">
       {groups.map(({ shelf, rows }) =>
         rows.length === 0 && shelf !== "working" && shelf !== "done" ? null : (
-          <section key={shelf} aria-label={SHELF_LABEL[shelf]} data-shelf={shelf} className={cn("rounded-lg py-1", SHELF_TINT[shelf])}>
+          <section key={shelf} aria-label={SHELF_LABEL[shelf]} data-shelf={shelf} className={cn("px-1 py-2", SHELF_TINT[shelf])}>
             <ShelfHeader
               shelf={shelf}
               count={rows.length}
@@ -140,7 +141,7 @@ export function ShelfList({ activeThreadId, onNavigate }: PluginThreadListProps)
   );
 }
 
-/** A label and a rule, as T3 Code draws its groups. */
+/** A shelf's label and count, with the collapse chevron at the right end. */
 function ShelfHeader({
   shelf,
   count,
@@ -160,16 +161,15 @@ function ShelfHeader({
 }) {
   const label = (
     <>
-      <span className={SHELF_INK[shelf].label}>{SHELF_LABEL[shelf]}</span>
+      <span className={SHELF_INK[shelf]}>{SHELF_LABEL[shelf]}</span>
       {(collapsed || shelf !== "working") && (
         <span className="tabular-nums text-muted-foreground/60">
           {count}
           {more && "+"}
         </span>
       )}
-      <span aria-hidden className={cn("h-px flex-1", SHELF_INK[shelf].rule)} />
       {onToggle !== undefined && (
-        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5 text-muted-foreground/60" />
+        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="ml-auto size-3.5 text-muted-foreground/60" />
       )}
     </>
   );
