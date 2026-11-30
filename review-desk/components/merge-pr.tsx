@@ -91,8 +91,10 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
     finally { setBusy(false); }
   };
   return <div className="relative flex items-center" role="group" aria-label="Merge pull request">
-    {blockers.length ? <button type="button" className="mr-1 rounded p-1.5 text-amber-600 hover:bg-state-hover dark:text-amber-400" aria-label="Why merging is blocked" aria-expanded={showBlockers} title={blockers.join("\n")} onClick={() => setShowBlockers(!showBlockers)}><Icon name="AlertCircle" className="size-4" /></button> : null}
-    <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || blockers.length > 0 || busy || pending || confirmation !== null || result?.status === "enqueued"} onClick={() => void prepare()}>{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
+    {/* A disabled button ignores the pointer, so its wrapper shows the blockers on hover or tap. */}
+    <span className="inline-flex" onMouseEnter={() => setShowBlockers(true)} onMouseLeave={() => setShowBlockers(false)} onClick={() => setShowBlockers(true)}>
+      <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || blockers.length > 0 || busy || pending || confirmation !== null || result?.status === "enqueued"} onClick={() => void prepare()}>{blockers.length ? <Icon name="AlertCircle" /> : null}{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
+    </span>
     {hasChoices ? <span className="relative inline-flex">
       <select aria-label="Merge method" title="Choose merge method" value={method} disabled={busy || pending || confirmation !== null} onChange={(event) => { setChoice(event.target.value as Method); setConfirmation(null); }} className="h-8 w-7 cursor-pointer appearance-none rounded-r-md border-l border-white/30 bg-emerald-700 text-transparent hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
         {options.methods.map((method) => <option key={method} value={method} className="bg-background text-foreground">{mergeMethodLabels[method]}</option>)}
