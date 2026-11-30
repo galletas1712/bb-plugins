@@ -3,7 +3,6 @@ import {
   ThreadTitle,
   experimental_Icon as Icon,
   experimental_resolveThreadStatus as resolveThreadStatus,
-  experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
   experimental_useRpcQuery as useRpcQuery,
   experimental_useSidebarThreadSplit as useSidebarThreadSplit,
   experimental_useSidebarThreads as useSidebarThreads,
@@ -21,6 +20,7 @@ import { rpcContract } from "./contract.js";
 import { browserTimeZone, formatReturn } from "./time.js";
 import { presetTime, relativeAge, type Shelf } from "./model.js";
 import { ReviewDialog } from "./review-dialog.js";
+import { RowMenu } from "./row-menu.js";
 import { useRowSwipe, type SwipeAction } from "./swipe.js";
 
 const SHELF_LABEL: Record<Shelf, string> = { working: "Working", active: "Active", later: "Later", backlog: "Backlog", done: "Done" };
@@ -340,7 +340,7 @@ function ChildRow({
   );
 }
 
-/** The row's link, bb's thread menu on right click or long press, and split dragging. */
+/** The row's link, Shelf's thread menu on right click or long press, and split dragging. */
 function RowShell({
   thread,
   active,
@@ -361,7 +361,7 @@ function RowShell({
   const shortcut = useSidebarThreadShortcut(thread.id);
   const swipe = useRowSwipe(onSwipe);
   return (
-    <ThreadActionsContextMenu thread={actionTarget(thread)}>
+    <RowMenu thread={actionTarget(thread)}>
       <div
         className={cn("relative rounded-md", onSwipe !== null && "touch-pan-y")}
         // bb's own sidebar swipe (closing the drawer) leaves these rows to us.
@@ -406,7 +406,7 @@ function RowShell({
         </div>
       </div>
       </div>
-    </ThreadActionsContextMenu>
+    </RowMenu>
   );
 }
 
