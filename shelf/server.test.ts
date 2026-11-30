@@ -179,26 +179,27 @@ describe("Done", () => {
     });
     const { harness } = await load(w);
     const result = await call(harness, "done", { threadId: "a" });
-    expect(result).toMatchObject({ status: "blocked", blocked: { summary: "2 unsaved files", trashable: true } });
+    expect(result).toMatchObject({ status: "blocked", blocked: { summary: "2 unsaved files", archivable: true } });
     expect(w.threads.get("a")!.archivedAt).toBeNull();
-    expect(await records(harness)).toMatchObject([{ threadId: "a", doneBy: "user", blocked: { trashable: true } }]);
+    expect(await records(harness)).toMatchObject([{ threadId: "a", doneBy: "user", blocked: { archivable: true } }]);
 
     expect(await call(harness, "archive", { threadId: "a" })).toEqual({ status: "archived", archivedThreadIds: ["a"] });
     expect(await records(harness)).toEqual([]);
   });
 
-  it("never archives a personal workspace that has files, even when asked", async () => {
+  it("keeps a personal workspace with files on Done, and archives it only when asked", async () => {
     const w = world();
     w.thread("a", { environmentId: "personal" });
     w.workspace("personal", { environmentProviderId: "personal-workspace", path: "/personal/a" });
     w.folders.set("/personal/a", ["draft.md"]);
     const { harness } = await load(w);
-    const result = await call(harness, "archive", { threadId: "a" });
-    expect(result).toMatchObject({ status: "blocked", blocked: { trashable: false } });
-    expect(result.blocked.summary).toBe("Folder has files");
-    // Review keeps the detail.
-    expect(JSON.stringify(result.blocked.environments)).toContain("draft.md");
+    const result = await call(harness, "done", { threadId: "a" });
+    expect(result).toMatchObject({ status: "blocked", blocked: { summary: "Folder has files", archivable: true } });
+    // Review lists what would be deleted.
+    expect(result.blocked.environments).toMatchObject([{ status: "delete", files: ["draft.md"], truncated: false }]);
     expect(w.threads.get("a")!.archivedAt).toBeNull();
+    expect(await call(harness, "archive", { threadId: "a" })).toMatchObject({ status: "archived" });
+    expect(w.threads.get("a")!.archivedAt).not.toBeNull();
   });
 
   it("archives with an empty personal workspace or an unmanaged project checkout", async () => {
@@ -241,7 +242,7 @@ describe("Done", () => {
     const { harness } = await load(w);
     expect(await call(harness, "archive", { threadId: "a" })).toMatchObject({
       status: "blocked",
-      blocked: { summary: "Can't check", trashable: false, environments: [{ reason: "The machine is offline" }] },
+      blocked: { summary: "Can't check", archivable: false, environments: [{ reason: "The machine is offline" }] },
     });
   });
 });
@@ -312,7 +313,7 @@ describe("pass", () => {
     expect(w.threads.get("unread")!.archivedAt).toBeNull();
     expect(w.threads.get("asking")!.archivedAt).toBeNull();
     expect(w.threads.get("dirty")!.archivedAt).toBeNull();
-    expect(await records(harness)).toMatchObject([{ threadId: "dirty", doneBy: "auto", blocked: { trashable: true } }]);
+    expect(await records(harness)).toMatchObject([{ threadId: "dirty", doneBy: "auto", blocked: { archivable: true } }]);
   });
 
   it("does not take back a thread the user unarchived or brought back from Later", async () => {
@@ -431,8 +432,8 @@ describe("CLI", () => {
     w.thread("a");
     w.unsaved.set("env-a", { status: "unsaved", truncated: false, entries: [{ repo: "x", path: "y", kind: "changed" }] });
     const { harness } = await load(w);
-    expect((await harness.behavior.runCli(["done", "--thread", "a"])).stdout).toContain("Pass --allow-trash");
-    expect((await harness.behavior.runCli(["done", "--thread", "a", "--allow-trash"])).stdout).toContain("Archived 1 thread(s).");
+    expect((await harness.behavior.runCli(["done", "--thread", "a"])).stdout).toContain("Pass --anyway");
+    expect((await harness.behavior.runCli(["done", "--thread", "a", "--anyway"])).stdout).toContain("Archived 1 thread(s).");
   });
 });
 

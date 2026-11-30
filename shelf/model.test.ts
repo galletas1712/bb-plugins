@@ -243,18 +243,17 @@ describe("blockedBy", () => {
       ] },
       { environmentId: "e2", label: "arx", status: "trash", truncated: true, entries: [{ repo: null, path: "notes.md", kind: "extra" }] },
     ]);
-    expect(blocked).toMatchObject({ summary: "3+ unsaved files", trashable: true });
+    expect(blocked).toMatchObject({ summary: "3+ unsaved files", archivable: true });
   });
 
-  it("is not trashable when anything could not be checked or would be lost", () => {
-    const blocked = blockedBy([
-      { environmentId: "e1", label: "notes", status: "blocked", kind: "files", reason: "The personal workspace has files" },
-    ]);
-    expect(blocked).toMatchObject({ summary: "Folder has files", trashable: false });
-    const unchecked = { environmentId: "e2", label: "x", status: "blocked" as const, kind: "unchecked" as const, reason: "Workspaces did not answer" };
-    expect(blockedBy([unchecked])).toMatchObject({ summary: "Can't check" });
+  it("lets the user archive anyway when every folder was checked, and not otherwise", () => {
+    const personal = { environmentId: "e1", label: "personal workspace", status: "delete" as const, files: ["notes.md"], truncated: false };
+    expect(blockedBy([personal])).toMatchObject({ summary: "Folder has files", archivable: true });
+    const unchecked = { environmentId: "e2", label: "x", status: "blocked" as const, reason: "Workspaces did not answer" };
+    expect(blockedBy([unchecked])).toMatchObject({ summary: "Can't check", archivable: false });
     const trash = { environmentId: "e3", label: "dynamo", status: "trash" as const, truncated: false, entries: [{ repo: "dynamo", path: "a.py", kind: "changed" as const }] };
-    expect(blockedBy([trash, unchecked])).toMatchObject({ summary: "Needs a look", trashable: false });
+    expect(blockedBy([trash, personal])).toMatchObject({ summary: "Needs a look", archivable: true });
+    expect(blockedBy([trash, unchecked])).toMatchObject({ summary: "Needs a look", archivable: false });
   });
 });
 

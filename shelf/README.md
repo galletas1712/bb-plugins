@@ -25,7 +25,7 @@ Done ─────────────────── 1
 | Working | Everything else you have not filed, newest activity first. Unread threads have a bold title. Unread never moves a thread. |
 | Later | Threads you deferred. Each has a return time and the shelf is sorted by it. At that time the thread goes back to Working marked **Woke** until you open it. A question or a failure in the thread brings it back early. New output only makes the title bold. |
 | Backlog | Threads set aside with no return time, most recent first. They stay until you pick them up: once you read new output in one, it goes back to Working. A question or a failure shows it on Working. Auto-done never touches Backlog. |
-| Done | Threads marked done that could not be archived yet, each with a red edge and a short reason: **N unsaved files** (Workspaces can keep them in its trash), **Folder has files** (a personal workspace, which cannot be restored), **Can't check**, or **Needs a look** when several apply. Tap the reason for the details. Everything else marked done is archived at once. Turn on **Archived** in the Done header to list archived threads below them, most recently archived first, 50 at a time with **Show more archived**. Their age is the time since they were archived, and **Unarchive** brings one back to Working with a fresh auto-done clock. The switch is remembered per browser. |
+| Done | Threads marked done that could not be archived yet, each with a red edge and a short reason: **N unsaved files** (Workspaces can keep them in its trash), **Folder has files** (a personal workspace, whose files archiving deletes for good), **Can't check**, or **Needs a look** when several apply. Tap the reason for the details. Everything else marked done is archived at once. Turn on **Archived** in the Done header to list archived threads below them, most recently archived first, 50 at a time with **Show more archived**. Their age is the time since they were archived, and **Unarchive** brings one back to Working with a fresh auto-done clock. The switch is remembered per browser. |
 
 Each shelf has its own color so sections stand apart: Active is washed green, Later yellow, Backlog orange, and Done gray. Working stays plain. Running threads show on Active even when they were deferred, and cannot be filed, because Later or Backlog would hide a live agent and Done would stop it. File them once they finish. Pinned threads are not treated specially.
 
@@ -48,11 +48,11 @@ Archiving a thread also archives its sub-threads, and bb then removes every envi
 | Environment | Safe to archive when |
 | --- | --- |
 | Workspaces | The Workspaces plugin reports no unsaved work: no uncommitted changes, no untracked files that are not ignored, no extra files in the folder, no clone with unpushed commits. |
-| Personal workspace | Its folder has no files. A personal workspace cannot be restored. |
+| Personal workspace | Its folder has no files. bb deletes a personal workspace on archive and does not restore it. |
 | Project checkout, or any folder bb does not manage | Always. bb never removes it. |
 | Anything else, or a check that fails | Never. The thread stays on Done. |
 
-When the only problem is unsaved work in a workspace, **Review** offers **Archive (changes go to trash)**. Workspaces then moves that work to its trash folder when it removes the workspace, and puts it back if you unarchive the thread. Anything else keeps the thread on Done. Shelf checks blocked threads again every 10 minutes and archives them once they are clean. A thread on Done that gets anything new goes back to Working.
+When every folder could be checked, **Review** offers to archive anyway. For unsaved work in a workspace, the button is **Archive (changes go to trash)**: Workspaces moves that work to its trash folder when it removes the workspace, and puts it back if you unarchive the thread. For a personal workspace with files, Review lists up to 50 of them and the button is **Archive and delete files**, because those files are gone for good once bb removes the folder. A folder that could not be checked keeps the thread on Done. Shelf checks blocked threads again every 10 minutes and archives them once they are clean. A thread on Done that gets anything new goes back to Working.
 
 ## Done on its own
 
@@ -73,7 +73,7 @@ bb plugin config shelf set autoDoneActiveDays 15
 | --- | --- |
 | `bb shelf list [--shelf working\|active\|later\|done] [--limit N] [--json]` | Open threads with their shelf, the age of their last activity, their return time, or why they are blocked. |
 | `bb shelf later <when> [--thread <id>]` | Puts the thread on Later. `<when>` is `1h`, `evening`, `tomorrow`, `monday`, `2w`, a duration such as `30m`, `5h`, or `3d`, or a date and time such as `2026-12-24T09:00`. |
-| `bb shelf done [--thread <id>] [--allow-trash] [--json]` | Marks the thread done and archives it when safe. `--allow-trash` archives even with unsaved work in a workspace. |
+| `bb shelf done [--thread <id>] [--anyway] [--json]` | Marks the thread done and archives it when safe. `--anyway` archives even with unsaved work: a workspace's goes to the Workspaces trash, and a personal workspace's files are deleted. |
 | `bb shelf restore [--thread <id>]` | Puts the thread back on Working. |
 | `bb shelf preview [--days N] [--skip-check] [--limit N] [--json]` | Lists the threads auto-done would take, oldest first, and checks whether each would archive or stay on Done. Changes nothing. |
 | `bb shelf days [--json]` | The active-day count, time zone, and most recent active days. |

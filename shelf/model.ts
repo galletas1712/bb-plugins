@@ -61,26 +61,21 @@ export interface UnsavedEntry {
 
 /**
  * One environment an archive would remove. `trash` means Workspaces keeps
- * the unsaved work in its trash, so the user may archive anyway. `blocked`
- * means archiving would lose work or could not be checked.
+ * the unsaved work in its trash. `delete` means the folder's files would be
+ * deleted for good, as a personal workspace is not restored. The user may
+ * archive anyway in both cases. `blocked` means it could not be checked.
  */
 export type EnvironmentVerdict =
   | { environmentId: string; label: string; status: "safe" }
   | { environmentId: string; label: string; status: "trash"; entries: UnsavedEntry[]; truncated: boolean }
-  | {
-      environmentId: string;
-      label: string;
-      status: "blocked";
-      /** `files`: the folder holds files that would be lost. `unchecked`: it could not be checked. */
-      kind: "files" | "unchecked";
-      reason: string;
-    };
+  | { environmentId: string; label: string; status: "delete"; files: string[]; truncated: boolean }
+  | { environmentId: string; label: string; status: "blocked"; reason: string };
 
 export interface Blocked {
   /** A few words for the row, such as "3 unsaved files". Review shows the details. */
   summary: string;
-  /** True when every problem is unsaved work that Workspaces moves to trash. */
-  trashable: boolean;
+  /** True when the user may archive anyway: every folder was checked, and its files go to trash or are listed for deletion. */
+  archivable: boolean;
   environments: Exclude<EnvironmentVerdict, { status: "safe" }>[];
 }
 
@@ -294,16 +289,18 @@ export function blockedBy(verdicts: readonly EnvironmentVerdict[]): Blocked | nu
   if (problems.length === 0) return null;
   const hard = problems.filter((verdict) => verdict.status === "blocked");
   let summary: string;
-  if (hard.length === 0) {
+  if (problems.every((verdict) => verdict.status === "trash")) {
     const files = problems.reduce((sum, verdict) => sum + (verdict.status === "trash" ? verdict.entries.length : 0), 0);
     const more = problems.some((verdict) => verdict.status === "trash" && verdict.truncated) ? "+" : "";
     summary = `${files}${more} unsaved ${files === 1 && more === "" ? "file" : "files"}`;
-  } else if (hard.length < problems.length) {
-    summary = "Needs a look";
+  } else if (problems.every((verdict) => verdict.status === "delete")) {
+    summary = "Folder has files";
+  } else if (problems.every((verdict) => verdict.status === "blocked")) {
+    summary = "Can't check";
   } else {
-    summary = hard.every((verdict) => verdict.kind === "files") ? "Folder has files" : "Can't check";
+    summary = "Needs a look";
   }
-  return { summary, trashable: hard.length === 0, environments: problems };
+  return { summary, archivable: hard.length === 0, environments: problems };
 }
 
 /**

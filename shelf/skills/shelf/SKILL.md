@@ -22,7 +22,7 @@ Sub-threads belong to their top parent's row. Any thread in a tree acts on the w
 | `bb shelf list [--shelf <shelf>] [--json]` | Threads with their shelf and detail. |
 | `bb shelf later <when> [--thread <id>]` | Defer. `<when>`: `1h`, `evening`, `tomorrow`, `monday`, `2w`, a duration (`30m`, `5h`, `3d`), or a date and time (`2026-12-24T09:00`). |
 | `bb shelf backlog [--thread <id>]` | Set aside on Backlog. |
-| `bb shelf done [--thread <id>] [--allow-trash]` | Mark done. Archives at once when safe. Otherwise prints why it stays on Done. |
+| `bb shelf done [--thread <id>] [--anyway]` | Mark done. Archives at once when safe. Otherwise prints why it stays on Done. |
 | `bb shelf restore [--thread <id>]` | Back to Working. |
 | `bb shelf preview [--days N] [--skip-check]` | What auto-done would archive or keep. Changes nothing. |
 | `bb shelf days` | The active-day clock. |
@@ -33,8 +33,8 @@ Sub-threads belong to their top parent's row. Any thread in a tree acts on the w
 
 Archiving removes every environment no open thread still uses. Shelf archives only when each one is safe:
 
-- Workspaces: no uncommitted changes, untracked files that are not ignored, extra files, or clones with unpushed commits. `--allow-trash` archives anyway, and Workspaces moves that work to its trash and restores it on unarchive. Use it only when the user agrees.
-- Personal workspace: the folder is empty.
+- Workspaces: no uncommitted changes, untracked files that are not ignored, extra files, or clones with unpushed commits. `--anyway` archives anyway, and Workspaces moves that work to its trash and restores it on unarchive. Use it only when the user agrees.
+- Personal workspace: the folder is empty. Otherwise `--anyway` archives and bb deletes the files for good. Use it only when the user agrees to lose them.
 - Project checkout or another folder bb does not manage: always safe.
 - Anything else, or a failed check: never archived.
 

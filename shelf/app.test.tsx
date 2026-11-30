@@ -61,7 +61,7 @@ function record(threadId: string, overrides: Partial<ShelfRecord>): ShelfRecord 
 
 const blocked = {
   summary: "2 unsaved files in dynamo",
-  trashable: true,
+  archivable: true,
   environments: [
     {
       environmentId: "env-d",
@@ -327,13 +327,30 @@ describe("ShelfList", () => {
     expect(within(await screen.findByRole("dialog")).getByText("dynamo/lib/a.py")).toBeTruthy();
   });
 
-  it("offers no archive when the problem is not unsaved work in a workspace", async () => {
-    const hard = { summary: "The personal workspace has files", trashable: false, environments: [{ environmentId: "e", label: "personal workspace", status: "blocked" as const, kind: "files" as const, reason: "The personal workspace has files" }] };
+  it("offers no archive when a folder could not be checked", async () => {
+    const hard = { summary: "Can't check", archivable: false, environments: [{ environmentId: "e", label: "workspace", status: "blocked" as const, reason: "The machine is offline" }] };
     render([thread("d")], [record("d", { doneAt: NOW, doneBy: "user", blocked: hard })]);
-    await screen.findByText("Thread d");
-    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Can't check" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("button", { name: "Archive (changes go to trash)" })).toBeNull();
+    expect(within(dialog).getByText("The machine is offline")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /^Archive/ })).toBeNull();
+  });
+
+  it("lists a personal workspace's files and archives them away only on request", async () => {
+    const personal = {
+      summary: "Folder has files",
+      archivable: true,
+      environments: [{ environmentId: "e", label: "personal workspace", status: "delete" as const, files: ["topn.md", "notes/a.md"], truncated: true }],
+    };
+    const { handlers } = render([thread("d")], [record("d", { doneAt: NOW, doneBy: "user", blocked: personal })]);
+    fireEvent.click(await screen.findByRole("button", { name: "Folder has files" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("topn.md")).toBeTruthy();
+    expect(within(dialog).getByText("notes/a.md")).toBeTruthy();
+    expect(within(dialog).getByText("More files not listed.")).toBeTruthy();
+    expect(within(dialog).getByText(/will be deleted/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive and delete files" }));
+    await waitFor(() => expect(handlers.archive).toHaveBeenCalledWith({ threadId: "d" }));
   });
 
   it("collapses a shelf and remembers it", async () => {
