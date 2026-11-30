@@ -39,14 +39,10 @@ export function ReviewDialog({
         <div className="max-h-80 space-y-3 overflow-y-auto text-sm">
           {blocked.environments.map((environment) => (
             <section key={environment.environmentId}>
-              <h3 className="font-medium text-foreground">
-                {environment.label}
-                {environment.status === "trash" && <span className="font-normal text-muted-foreground"> · goes to trash</span>}
-              </h3>
               {environment.status === "blocked" ? (
                 <p className="text-muted-foreground">{environment.reason}</p>
               ) : (
-                <ul className="mt-1 space-y-0.5 font-mono text-xs">
+                <ul className="space-y-0.5 font-mono text-xs">
                   {environment.status === "trash"
                     ? environment.entries.map((entry) => (
                         <li key={`${entry.repo}/${entry.path}`} className="flex gap-2">
