@@ -30,3 +30,20 @@ test("failed scans do not misclassify missing PRs and inaccessible PRs do not bl
   assert.ok(partial.errors.some((error) => error.includes("Forbidden")));
   assert.ok(partial.errors.some((error) => error.includes("o/r#1")));
 });
+
+test("gateway timeouts split the batch until GitHub answers, and other failures still fail the scan", async () => {
+  const refs = Array.from({ length: 8 }, (_, i) => ({ owner: "o", repo: "r", number: i + 1 }));
+  const sizes: number[] = [];
+  const result = await fetchPrStatuses(async (_cmd, args) => {
+    const count = (args.find((arg) => arg.startsWith("query="))!.match(/pullRequest\(number: (\d+)\)/g) ?? []).map((match) => Number(match.match(/\d+/)![0]));
+    sizes.push(count.length);
+    if (count.length > 2) return count.length === 8 ? { stdout: "", stderr: "gh: HTTP 504\n", code: 1 } : { stdout: "", stderr: "unexpected end of JSON input\n", code: 1 };
+    return { stdout: JSON.stringify({ data: Object.fromEntries(count.map((number, i) => [`r${i}`, { pullRequest: status(number) }])) }), stderr: "", code: 0 };
+  }, refs);
+  assert.deepEqual(result.prs.map((pr) => pr.number), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(sizes, [8, 4, 2, 2, 4, 2, 2]);
+  await assert.rejects(fetchPrStatuses(async () => ({ stdout: "", stderr: "gh: HTTP 504\n", code: 1 }), refs.slice(0, 1)), /HTTP 504/);
+  let calls = 0;
+  await assert.rejects(fetchPrStatuses(async () => { calls++; return { stdout: "", stderr: "HTTP 401: Bad credentials", code: 1 }; }, refs), /Bad credentials/);
+  assert.equal(calls, 1);
+});
