@@ -129,7 +129,7 @@ test("compact Markdown toolbar offers three icon modes, keeps source coordinates
   } finally { slot.lifecycle.unmount(); window.localStorage.clear(); }
 });
 
-test("squash-only repositories name the action and require confirmation before merging the reviewed head", async () => {
+test("squash-only repositories name the action and merge the reviewed head on click", async () => {
   let merged = null;
   const slot = renderSlot(app.navPanels[0], { subPath: "review" }, { rpc: {
     reviews_list: () => ({ reviews: [] }), reviews_get: () => detail, review_seen: () => ({ ok: true }),
@@ -139,53 +139,31 @@ test("squash-only repositories name the action and require confirmation before m
     const button = await slot.findByRole("button", { name: "Squash and merge", exact: true });
     assert.equal(button.disabled, false);
     assert.equal(slot.queryByRole("combobox", { name: "Merge method" }), null);
+    assert.equal(button.title, "Squash and merge #1 into main");
     await act(async () => { fireEvent.click(button); });
-    assert.equal(merged, null);
-    assert.ok(slot.getByRole("region", { name: "Confirm merge" }).textContent.includes("#1 into main"));
-    await act(async () => { fireEvent.click(slot.getByRole("button", { name: "Confirm squash and merge" })); });
+    assert.equal(slot.inspection.rpcCalls.some((call) => call.method === "review_merge_options" && call.input?.refresh), false, "submits the scope the button showed");
     assert.deepEqual(merged, { reviewId: "review", method: "squash", expected: { headSha: "head", baseRefName: "main", prs: [{ number: 1, headSha: "head" }] } });
     assert.equal(slot.inspection.navigateCalls.length, 1);
     assert.equal(slot.inspection.navigateCalls[0].options?.subPath, undefined);
   } finally { slot.lifecycle.unmount(); }
 });
 
-test("merge method selection and confirmation show every native downstack PR affected", async () => {
-  let merges = 0;
+test("merge method selection submits every native downstack PR the button names", async () => {
+  let merged = null;
   const slot = renderSlot(app.navPanels[0], { subPath: "review" }, { rpc: {
     reviews_list: () => ({ reviews: [] }), reviews_get: () => detail, review_seen: () => ({ ok: true }),
     review_merge_options: () => ({ ...mergeOptions, methods: ["merge", "squash", "rebase"], prs: [{ number: 2, headSha: "h2" }, { number: 1, headSha: "head" }] }),
-    review_merge: () => { merges++; throw new Error("GitHub branch rules rejected this merge"); },
+    review_merge: (input) => { merged = input; throw new Error("GitHub branch rules rejected this merge"); },
   } });
   try {
     assert.equal((await slot.findByRole("button", { name: "Squash and merge 2 PRs" })).disabled, false);
     fireEvent.change(await slot.findByRole("combobox", { name: "Merge method" }), { target: { value: "rebase" } });
-    await act(async () => { fireEvent.click(slot.getByRole("button", { name: "Rebase and merge 2 PRs" })); });
-    const panel = slot.getByRole("region", { name: "Confirm merge" });
-    assert.ok(panel.textContent.includes("#2, #1 into main"));
-    assert.ok(panel.textContent.includes("2 open PRs"));
-    fireEvent.click(slot.getByRole("button", { name: "Cancel", exact: true }));
-    assert.equal(merges, 0);
-    await act(async () => { fireEvent.click(slot.getByRole("button", { name: "Rebase and merge 2 PRs" })); });
-    await act(async () => { fireEvent.click(slot.getByRole("button", { name: "Confirm rebase and merge" })); });
+    const button = slot.getByRole("button", { name: "Rebase and merge 2 PRs" });
+    assert.equal(button.title, "Rebase and merge #2, #1 into main");
+    await act(async () => { fireEvent.click(button); });
+    assert.deepEqual(merged, { reviewId: "review", method: "rebase", expected: { headSha: "head", baseRefName: "main", prs: [{ number: 2, headSha: "h2" }, { number: 1, headSha: "head" }] } });
     assert.ok(slot.getByRole("alert").textContent.includes("branch rules rejected"));
     assert.equal(slot.inspection.navigateCalls.length, 0);
-    assert.equal(merges, 1);
-  } finally { slot.lifecycle.unmount(); }
-});
-
-test("confirmation adopts the valid default when merge options change before clicking", async () => {
-  let reads = 0;
-  const slot = renderSlot(app.navPanels[0], { subPath: "review" }, { rpc: {
-    reviews_list: () => ({ reviews: [] }), reviews_get: () => detail, review_seen: () => ({ ok: true }),
-    review_merge_options: () => ++reads === 1 ? { ...mergeOptions, methods: ["merge", "squash", "rebase"], defaultMethod: "rebase" } : mergeOptions,
-  } });
-  try {
-    const button = await slot.findByRole("button", { name: "Rebase and merge", exact: true });
-    assert.equal(button.disabled, false);
-    await act(async () => { fireEvent.click(button); });
-    assert.ok(slot.getByRole("region", { name: "Confirm merge" }).textContent.includes("Squash and merge #1 into main"));
-    assert.equal(slot.queryByRole("combobox", { name: "Merge method" }), null);
-    assert.equal(slot.inspection.rpcCalls.some((call) => call.method === "review_merge"), false);
   } finally { slot.lifecycle.unmount(); }
 });
 
@@ -221,7 +199,6 @@ test("async merges stay pending until GitHub reports success or a failure", asyn
   try {
     const button = await slot.findByRole("button", { name: "Squash and merge", exact: true });
     await act(async () => { fireEvent.click(button); });
-    await act(async () => { fireEvent.click(slot.getByRole("button", { name: "Confirm squash and merge" })); });
     assert.equal(slot.getByRole("button", { name: "Merging…" }).disabled, true);
     assert.equal(slot.inspection.navigateCalls.length, 0);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });

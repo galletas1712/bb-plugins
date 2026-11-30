@@ -23,7 +23,6 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
   });
   const options = query.data ?? null;
   const [choice, setChoice] = useState<Method | null>(null);
-  const [confirmation, setConfirmation] = useState<{ options: MergeOptions; method: Method } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MergeResult | null>(null);
@@ -70,33 +69,22 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
   const hasChoices = options !== null && options.methods.length > 1;
   const blockers = !options ? [] : options.blockers.length ? options.blockers : options.headSha !== review.headSha ? ["Refresh the PR to review its latest changes before merging."] : [];
   const label = mergeMethodLabels[method];
-  const prepare = async () => {
-    setBusy(true);
-    try {
-      const next = await load();
-      const method = selectedMethod(next, choice);
-      if (!next.blockers.length && next.headSha === review.headSha && next.methods.includes(method)) setConfirmation({ options: next, method });
-    } catch (cause) { setError(message(cause)); }
-    finally { setBusy(false); }
-  };
-  const merge = async () => {
-    if (!confirmation) return;
+  // Submit exactly the method and scope the button shows. The host re-reads GitHub and
+  // rejects the merge if the head, stack scope, method or permissions changed since.
+  const merge = async (options: MergeOptions) => {
     setBusy(true); setError(null);
     try {
-      setResult(await rpc.call("review_merge", { reviewId: review.id, method: confirmation.method, expected: {
-        headSha: confirmation.options.headSha, baseRefName: confirmation.options.baseRefName, prs: confirmation.options.prs,
-      } }));
-      setConfirmation(null);
-    } catch (cause) { setError(message(cause)); setConfirmation(null); }
+      setResult(await rpc.call("review_merge", { reviewId: review.id, method, expected: { headSha: options.headSha, baseRefName: options.baseRefName, prs: options.prs } }));
+    } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   };
   return <div className="relative flex items-center" role="group" aria-label="Merge pull request">
     {/* A disabled button ignores the pointer, so its wrapper shows the blockers on hover or tap. */}
     <span className="inline-flex" onMouseEnter={() => setShowBlockers(true)} onMouseLeave={() => setShowBlockers(false)} onClick={() => setShowBlockers(true)}>
-      <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || blockers.length > 0 || busy || pending || confirmation !== null || result?.status === "enqueued"} onClick={() => void prepare()}>{blockers.length ? <Icon name="AlertCircle" /> : null}{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
+      <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || blockers.length > 0 || busy || pending || result?.status === "enqueued"} title={options && !blockers.length ? `${label} ${options.prs.map((pr) => "#" + pr.number).join(", ")} into ${options.baseRefName}` : undefined} onClick={() => options && void merge(options)}>{blockers.length ? <Icon name="AlertCircle" /> : null}{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
     </span>
     {hasChoices ? <span className="relative inline-flex">
-      <select aria-label="Merge method" title="Choose merge method" value={method} disabled={busy || pending || confirmation !== null} onChange={(event) => { setChoice(event.target.value as Method); setConfirmation(null); }} className="h-8 w-7 cursor-pointer appearance-none rounded-r-md border-l border-white/30 bg-emerald-700 text-transparent hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+      <select aria-label="Merge method" title="Choose merge method" value={method} disabled={busy || pending} onChange={(event) => setChoice(event.target.value as Method)} className="h-8 w-7 cursor-pointer appearance-none rounded-r-md border-l border-white/30 bg-emerald-700 text-transparent hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
         {options.methods.map((method) => <option key={method} value={method} className="bg-background text-foreground">{mergeMethodLabels[method]}</option>)}
       </select><Icon name="ChevronDown" className="pointer-events-none absolute left-1.5 top-2 size-3.5 text-white" />
     </span> : null}
@@ -106,11 +94,6 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
     </div> : blockers.length && showBlockers ? <section aria-label="Merging is blocked" className="absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-md border border-border bg-card p-3 text-xs shadow-lg">
       <p className="mb-1 font-medium">Merging is blocked</p>
       <ul className="list-disc space-y-1 pl-4">{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
-    </section> : null}
-    {confirmation ? <section aria-label="Confirm merge" className="absolute right-0 top-full z-50 mt-2 w-[min(26rem,calc(100vw-2rem))] space-y-2 rounded-md border border-border bg-card p-3 text-xs shadow-lg">
-      <p>{mergeMethodLabels[confirmation.method]} {confirmation.options.prs.map((pr) => "#" + pr.number).join(", ")} into <strong>{confirmation.options.baseRefName}</strong>.</p>
-      {confirmation.options.prs.length > 1 ? <p>This includes {confirmation.options.prs.length} open PRs through this layer of the stack.</p> : null}
-      <div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => void merge()}>Confirm {mergeMethodLabels[confirmation.method].toLowerCase()}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</Button></div>
     </section> : null}
   </div>;
 }
