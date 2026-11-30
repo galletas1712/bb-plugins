@@ -1319,8 +1319,14 @@ export default async function plugin(bb: BbPluginApi) {
     return stored?.version === 2 && Array.isArray(stored.events) ? { comments: stored.comments, reviews: stored.reviews, events: stored.events, fetchedAt: cache!.fetched_at } : null;
   }
 
+  // Entries saved in an older shape are treated as missing and read again from GitHub.
+  function cachedMergeOptions(row: ReviewRow) {
+    const parsed = mergeOptionsSchema.safeParse(reads.peek(row.id, "merge-options"));
+    return parsed.success ? parsed.data : null;
+  }
+
   function mergeOptionsFor(row: ReviewRow, { fresh = false, freshPolicy = fresh }: { fresh?: boolean; freshPolicy?: boolean } = {}) {
-    return reads.read(row.id, "merge-options", () => host.call("gh_merge_options", { owner: row.owner, repo: row.repo, number: row.number, freshPolicy }, hostOptions(row)), detailsAge(row.id), fresh);
+    return reads.read(row.id, "merge-options", () => host.call("gh_merge_options", { owner: row.owner, repo: row.repo, number: row.number, freshPolicy }, hostOptions(row)), detailsAge(row.id), fresh || cachedMergeOptions(row) === null);
   }
 
   function descriptionFor(row: ReviewRow, fresh = false) {
@@ -1419,7 +1425,7 @@ export default async function plugin(bb: BbPluginApi) {
       syncError: syncErrors.get(reviewId) ?? null,
       seen: seenState(row),
       stack: stackViewFor(row),
-      mergeOptions: reads.peek<z.infer<typeof mergeOptionsSchema>>(row.id, "merge-options"),
+      mergeOptions: cachedMergeOptions(row),
       description: reads.peek<{ body: string; canEdit: boolean }>(row.id, "description"),
       conversation: cachedConversation(row),
       initialPatch: (() => {

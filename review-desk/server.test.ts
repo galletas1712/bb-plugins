@@ -32,7 +32,7 @@ async function fixture() {
     const override = onRead?.(method, args);
     if (override !== undefined) return await override;
     switch (method) {
-      case "gh_merge_options": return { methods: ["squash"], defaultMethod: "squash", reason: null, headSha: `head-${args.number}`, baseRefName: "main", prs: [{ number: args.number, headSha: `head-${args.number}` }] };
+      case "gh_merge_options": return { methods: ["squash"], defaultMethod: "squash", blockers: [], headSha: `head-${args.number}`, baseRefName: "main", prs: [{ number: args.number, headSha: `head-${args.number}` }] };
       case "gh_description": return { body: remotePrs.get(args.number)?.body ?? "Body", canEdit: true };
       case "gh_merge": case "gh_merge_result": return mergeResult;
       case "gh_close": remotePrs.set(args.number, { ...remotePrs.get(args.number), state: "CLOSED" }); return { ok: true };
@@ -188,7 +188,7 @@ test("cached merge actions survive reload, return while GitHub is slow, and refr
     const fresh = f.rpc("review_merge_options", { reviewId: review.id, refresh: true }).then((value) => { settled = true; return value; });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(settled, false, "confirmation must wait for fresh GitHub options");
-    const next = { ...original, reason: "Mark draft pull requests ready before merging." };
+    const next = { ...original, blockers: ["Mark draft pull requests ready before merging."] };
     release(next);
     assert.deepEqual(await fresh, next);
     clock += 601_000;
@@ -239,7 +239,7 @@ test("patches use immutable revisions, hydrate the selected file, persist, and d
     const pending = f.rpc("review_merge_options", { reviewId: review.id, refresh: true });
     await new Promise((resolve) => setImmediate(resolve));
     await f.rpc("reviews_remove", { reviewId: review.id });
-    release({ methods: ["squash"], defaultMethod: "squash", reason: null, headSha: "head-new", baseRefName: "main", prs: [{ number: 1, headSha: "head-new" }] });
+    release({ methods: ["squash"], defaultMethod: "squash", blockers: [], headSha: "head-new", baseRefName: "main", prs: [{ number: 1, headSha: "head-new" }] });
     await pending;
     assert.equal(f.bb.storage.database().prepare<[string], { n: number }>("SELECT COUNT(*) AS n FROM read_cache WHERE review_id = ?").get(review.id)?.n, 0, "late responses cannot restore removed cache data");
   } finally { release?.(null); await f.harness.lifecycle.dispose(); }
