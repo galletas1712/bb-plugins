@@ -161,12 +161,17 @@ request. Also honor explicit visual requests. Save and present it before the fin
 reply instead of merely offering to make one. Keep mundane queries, routine tasks
 and updates, and simple answers in chat. Saving findings does not require HTML.
 
-Optimize human explainers for understanding, not brevity. Open each section with
-plain explanatory paragraphs: what happens, how it works, and why it matters.
-Where relevant, explain what would fail without the mechanism and what evidence
-supports it. Several paragraphs are fine. Split substantial subjects into chapters
-with a navigator. This guidance is for human HTML, not the comprehensive agent
-record body.
+Write each human explainer as a technical tutorial that builds understanding from
+top to bottom. Optimize for understanding, not brevity. Introduce each concept in
+plain paragraphs: what happens, how it works, and why it matters, including failures
+and evidence where relevant. Place its diagram right there, then explain what to
+look at, which toggle or step to try, and what changes. Add annotated pseudocode
+where code matters before building on the concept. Do not group diagrams at the
+top and follow them with fact lists. Interleave diagrams or code blocks with a
+handful of explanatory paragraphs, often two to five, without making that a quota
+or limit. Break up long walls of text at concept boundaries. Split substantial
+subjects into chapters with a navigator. This guidance is for human HTML, not the
+comprehensive agent record body.
 
 Explain with many diagrams, not one. Give each mechanism, failure, and fix its own
 drawn diagram in inline SVG or CSS, and make most of them interactive: stepping
@@ -176,47 +181,53 @@ input. Show the failing case next to the fixed one wherever possible.
 Diagrams must be visual. Never put sentences or strings of phrases inside one,
 such as "Cache warm. Two retries left. Lock held by worker 3." A label names one
 component, value, or state in a few words. Show conditions with shape, color,
-position, and arrows, for example an idle worker drawn greyed out. Accompany each
-diagram with a paragraph explaining what to look at and what it means. Keep that
+position, and arrows, for example an idle worker drawn greyed out. Keep explanatory
 prose outside the drawing. Do not use vague terms to shrink a diagram. Split it
 into more diagrams when there is more to show. Draw the actual components, state,
 or data rather than boxes in an outline, and use arrows only for real relationships.
 
-Keep each chapter's essential ideas, reasoning, results, and qualifications visible,
-with diagrams and explanatory prose, readable top to bottom without opening
-expanders. Give a substantial idea its own section or chapter. Reserve expanders
-for optional minutiae, explained with the same care as the main text. Use visuals
-within optional detail when they clarify a mechanism or relationship. Hiding and revealing text alone is not an interactive explanation.
+Keep all explanatory content visible by default. Do not use `<details>/<summary>`
+or other collapsed or expandable content sections. Organize depth with headings:
+`h1` for the title, `h2` for chapters, `h3` for topics, and `h4` for sub-points.
+Put the overview first and supporting detail in visible subsections below it.
+Use visuals within detailed sections when they clarify a mechanism or relationship.
+Hiding and revealing text alone is not an interactive explanation.
 
 The explainer is complete: every result, limit, caveat, and open question that
 matters in the source records is covered, and optional detail agrees with the main
 explanation.
 Every fact an explainer shows must also be in a record body, so add any missing
 finding to the record first. Mark inferred causes as inferred. Before saving,
-check coverage against the records and check that no diagram holds a sentence. Use
-tables only for compact reference data in optional detail.
+check coverage against the records and check that no diagram holds a sentence.
 
 Write simply and precisely for someone who may know the ideas but not the
-codebase. Use full sentences with explicit subjects and verbs, one idea at a time,
-instead of compressed phrases or noun stacks. Explain roles before code names,
+codebase. Never compress prose to meet a length target. Use complete sentences
+that say who does what, to what, and why, rather than clipped fragments or noun
+stacks. Elaborate with an example or consequence when an idea is not obvious.
+Every paragraph should explain something. Explain roles before code names,
 and define technical terms and symbols on first use with a concrete example where
-helpful. Carry a running example through related sections. Use plain role names in
-diagrams. Leave commit SHAs, thread references, and check dates to the record.
+helpful. Carry one running example through the tutorial and refer back to it.
+Use plain role names in diagrams. Leave commit SHAs, thread references, and check dates to the record.
 
+When explaining a change, first teach the relevant system with a pseudocode
+walkthrough of its phases and flows before explaining what changes.
 For code or algorithms, use annotated code or pseudocode instead of dense bullet
 lists. Explain what the code does first, retain relevant real function names, and
 use inline comments to explain each meaningful step. Follow it with a paragraph
 explaining what matters most. Use pseudocode for architecture, without adding code
-where it does not help. Reserve bullets for genuinely parallel or reference items,
-written as plain sentences.
+where it does not help. Turn fact lists into explanatory paragraphs or annotated
+pseudocode. Keep exact names, code locations, and numbers in those explanations.
+Reserve lists and tables for genuinely parallel reference items, such as a glossary
+or a small code-location table at the end of a section.
 
 Recall reusable HTML first, and check it against the current record before
 presenting it again. Author new visuals as self-contained UTF-8 HTML under 5 MiB
 with inline CSS, JavaScript, and assets, and no companion files or relative
 imports. Reflow or split diagrams at narrow widths instead of shrinking their
-labels. Use BB variables such as `var(--background)` and `var(--foreground)`. With
-a browser, check rendering at 360px and in dark mode, every chapter, expander,
-and control, and console errors. Otherwise inspect the file and disclose
+labels. Use BB variables such as `var(--background)` and `var(--foreground)`.
+Set body text to `var(--font-size)`, the size of chat messages, and keep headings
+within about 1.4 times it. With a browser, check rendering at 360px and in dark
+mode, every chapter and control, and console errors. Otherwise inspect the file and disclose
 that rendering was not verified.
 
 Present visuals, charts, diagrams, mockups, and reports as self-contained HTML in

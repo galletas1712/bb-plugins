@@ -47,6 +47,8 @@ beforeEach(() => {
   );
   document.documentElement.style.setProperty("--timeline-accent", "cyan");
   document.documentElement.style.setProperty("--success", "green");
+  document.documentElement.style.setProperty("--text-sm", "0.8125rem");
+  document.documentElement.style.fontSize = "16px";
 });
 afterEach(() => {
   cleanup();
@@ -82,6 +84,7 @@ it("switches short titles with a dropdown and keeps opened readers connected", a
   const frame = (await screen.findByTitle(first.title)) as HTMLIFrameElement;
   expect(frame.srcdoc).toContain("--foreground:rgb(230, 230, 230)");
   expect(frame.srcdoc).toContain("--brand:cyan");
+  expect(frame.srcdoc).toContain("--font-size:13px");
   expect(frame.srcdoc).toContain("--chart-2:#0d9488");
   await act(async () => {
     document.documentElement.style.colorScheme = "dark";
