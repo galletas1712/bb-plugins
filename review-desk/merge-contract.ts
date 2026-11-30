@@ -9,7 +9,7 @@ export const mergeScopeSchema = z.object({
 export const mergeOptionsSchema = mergeScopeSchema.extend({
   methods: z.array(mergeMethodSchema),
   defaultMethod: mergeMethodSchema.nullable(),
-  reason: z.string().nullable(),
+  blockers: z.array(z.string()),
 });
 export const mergeInputSchema = z.object({ method: mergeMethodSchema, expected: mergeScopeSchema });
 export const mergeResultSchema = z.object({

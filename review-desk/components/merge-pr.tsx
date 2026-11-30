@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { UrlLink, useBbNavigate, useRpc, useRealtime } from "@get-bb/plugin-sdk/app";
+import { useBbNavigate, useRpc, useRealtime } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, reviewKey } from "../lib/query-client";
@@ -27,6 +27,7 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MergeResult | null>(null);
+  const [showBlockers, setShowBlockers] = useState(false);
   const load = useCallback(async () => {
     const next = await rpc.call("review_merge_options", { reviewId: review.id, refresh: true });
     await queryClient.cancelQueries({ queryKey: reviewKey(review.id, "merge") });
@@ -67,14 +68,14 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
   const failure = error ?? (!options && query.error ? message(query.error) : null);
   const method = selectedMethod(options, choice);
   const hasChoices = options !== null && options.methods.length > 1;
-  const reason = options?.reason ?? (options && options.headSha !== review.headSha ? "Refresh the PR to review its latest changes before merging." : null);
+  const blockers = !options ? [] : options.blockers.length ? options.blockers : options.headSha !== review.headSha ? ["Refresh the PR to review its latest changes before merging."] : [];
   const label = mergeMethodLabels[method];
   const prepare = async () => {
     setBusy(true);
     try {
       const next = await load();
       const method = selectedMethod(next, choice);
-      if (!next.reason && next.headSha === review.headSha && next.methods.includes(method)) setConfirmation({ options: next, method });
+      if (!next.blockers.length && next.headSha === review.headSha && next.methods.includes(method)) setConfirmation({ options: next, method });
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   };
@@ -89,8 +90,9 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
     } catch (cause) { setError(message(cause)); setConfirmation(null); }
     finally { setBusy(false); }
   };
-  return <div className="relative flex items-center" role="group" aria-label="Merge pull request" title={reason ?? undefined}>
-    <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || Boolean(reason) || busy || pending || confirmation !== null || result?.status === "enqueued"} title={reason ?? undefined} onClick={() => void prepare()}>{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
+  return <div className="relative flex items-center" role="group" aria-label="Merge pull request">
+    {blockers.length ? <button type="button" className="mr-1 rounded p-1.5 text-amber-600 hover:bg-state-hover dark:text-amber-400" aria-label="Why merging is blocked" aria-expanded={showBlockers} title={blockers.join("\n")} onClick={() => setShowBlockers(!showBlockers)}><Icon name="AlertCircle" className="size-4" /></button> : null}
+    <Button size="sm" className={`bg-emerald-700 text-white hover:bg-emerald-800 ${hasChoices ? "rounded-r-none" : ""}`} disabled={!options || blockers.length > 0 || busy || pending || confirmation !== null || result?.status === "enqueued"} onClick={() => void prepare()}>{pending ? "Merging…" : options ? label : "Merge"}{!compact && !pending && options && options.prs.length > 1 ? ` ${options.prs.length} PRs` : ""}</Button>
     {hasChoices ? <span className="relative inline-flex">
       <select aria-label="Merge method" title="Choose merge method" value={method} disabled={busy || pending || confirmation !== null} onChange={(event) => { setChoice(event.target.value as Method); setConfirmation(null); }} className="h-8 w-7 cursor-pointer appearance-none rounded-r-md border-l border-white/30 bg-emerald-700 text-transparent hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
         {options.methods.map((method) => <option key={method} value={method} className="bg-background text-foreground">{mergeMethodLabels[method]}</option>)}
@@ -99,11 +101,14 @@ export function MergePr({ review, compact = false }: { review: Review; compact?:
     {failure || result?.status === "failed" || result?.status === "enqueued" ? <div role={result?.status === "enqueued" ? "status" : "alert"} className="absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-md border border-border bg-card p-3 text-xs shadow-lg">
       {failure ?? (result?.status === "enqueued" ? "Queued on GitHub. Waiting to merge." : result?.message || "GitHub could not merge this pull request.")}
       {!pending ? <button type="button" className="ml-2 underline" onClick={() => { setResult(null); void load().catch((cause) => setError(message(cause))); }}>Refresh</button> : null}
-    </div> : null}
+    </div> : blockers.length && showBlockers ? <section aria-label="Merging is blocked" className="absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-md border border-border bg-card p-3 text-xs shadow-lg">
+      <p className="mb-1 font-medium">Merging is blocked</p>
+      <ul className="list-disc space-y-1 pl-4">{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
+    </section> : null}
     {confirmation ? <section aria-label="Confirm merge" className="absolute right-0 top-full z-50 mt-2 w-[min(26rem,calc(100vw-2rem))] space-y-2 rounded-md border border-border bg-card p-3 text-xs shadow-lg">
       <p>{mergeMethodLabels[confirmation.method]} {confirmation.options.prs.map((pr) => "#" + pr.number).join(", ")} into <strong>{confirmation.options.baseRefName}</strong>.</p>
       {confirmation.options.prs.length > 1 ? <p>This includes {confirmation.options.prs.length} open PRs through this layer of the stack.</p> : null}
-      <div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => void merge()}>Confirm {mergeMethodLabels[confirmation.method].toLowerCase()}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</Button><UrlLink href={review.url} className="self-center text-muted-foreground underline">View on GitHub</UrlLink></div>
+      <div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => void merge()}>Confirm {mergeMethodLabels[confirmation.method].toLowerCase()}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</Button></div>
     </section> : null}
   </div>;
 }

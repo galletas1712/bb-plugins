@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
+  AlertCircleIcon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
@@ -29,6 +30,7 @@ import {
 } from "@hugeicons/core-free-icons";
 
 const icons = {
+  AlertCircle: AlertCircleIcon,
   Check: Tick02Icon,
   Copy: Copy01Icon,
   ChevronDown: ArrowDown01Icon,

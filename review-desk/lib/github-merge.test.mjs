@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { mergePr, readMergeOptions, readMergeResult } from "./github-merge.ts";
 
 const ref = { owner: "o", repo: "r", number: 2 };
-const pr = { number: 2, headRefOid: "head-2", state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", stack: null };
+const pr = {
+  number: 2, headRefOid: "head-2", state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", stack: null, reviewDecision: null,
+  reviewRequests: { nodes: [] }, latestOpinionatedReviews: { nodes: [] }, reviewThreads: { nodes: [] }, commits: { nodes: [] },
+};
 const repository = (pullRequest = pr, extra = {}) => ({ data: { repository: { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false, viewerPermission: "WRITE", viewerDefaultMergeMethod: "MERGE", pullRequest, ...extra } } });
 const expected = { headSha: "head-2", baseRefName: "main", prs: [{ number: 2, headSha: "head-2" }] };
 const stub = (responses, rules = [[]]) => {
@@ -49,20 +52,62 @@ test("a changed target branch has separate policy and failed branch reads can re
 });
 
 test("merge options reflect repository methods, permissions, and GitHub blockers", async () => {
-  assert.deepEqual(await readMergeOptions(stub([repository()]).run, ref), { ...expected, methods: ["squash"], defaultMethod: "squash", reason: null });
+  assert.deepEqual(await readMergeOptions(stub([repository()]).run, ref), { ...expected, methods: ["squash"], defaultMethod: "squash", blockers: [] });
   const all = await readMergeOptions(stub([repository(pr, { mergeCommitAllowed: true, rebaseMergeAllowed: true })]).run, ref);
   assert.deepEqual(all.methods, ["merge", "squash", "rebase"]);
   for (const [changed, repoExtra, reason] of [
     [{ state: "MERGED" }, {}, /closed or merged/], [{ state: "CLOSED" }, {}, /closed or merged/],
     [{ isDraft: true }, {}, /draft/], [{}, { viewerPermission: "READ" }, /permission/],
     [{}, { squashMergeAllowed: false }, /do not allow/], [{ mergeable: "CONFLICTING" }, {}, /conflicts/],
-    [{ mergeStateStatus: "BLOCKED" }, {}, /requirements/], [{ mergeStateStatus: "BEHIND" }, {}, /requirements/],
+    [{ mergeStateStatus: "BLOCKED" }, {}, /checks or branch rules/], [{ mergeStateStatus: "BEHIND" }, {}, /Update this branch with main/],
+    [{ mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }, {}, /approving review/],
+    [{ mergeStateStatus: "BLOCKED", reviewDecision: "CHANGES_REQUESTED" }, {}, /requested changes/],
     [{ mergeable: "UNKNOWN" }, {}, /checking/],
   ]) {
     const fake = stub([repository({ ...pr, ...changed }, repoExtra)]);
     await assert.rejects(mergePr(fake.run, { ...ref, expected, method: "squash" }), reason);
     assert.equal(fake.calls.filter((call) => call.args.includes("PUT")).length, 0, "blocked merges must never mutate GitHub");
   }
+});
+
+test("blocked merges list missing approvals, code owners, conversations and required checks", async () => {
+  const rules = [[
+    { type: "pull_request", parameters: { required_approving_review_count: 2, require_code_owner_review: true, required_review_thread_resolution: true } },
+    { type: "required_status_checks", parameters: { required_status_checks: [{ context: "build" }, { context: "DCO" }] } },
+  ]];
+  const run = (state, rule = rules) => readMergeOptions(stub([repository({ ...pr, mergeStateStatus: "BLOCKED", ...state })], rule).run, ref);
+  const blocked = await run({
+    reviewDecision: "REVIEW_REQUIRED",
+    latestOpinionatedReviews: { nodes: [{ state: "APPROVED", author: { login: "alice" } }, { state: "COMMENTED", author: { login: "carol" } }] },
+    reviewRequests: { nodes: [
+      { asCodeOwner: true, requestedReviewer: { combinedSlug: "org/owners" } },
+      { asCodeOwner: true, requestedReviewer: { login: "alice" } },
+      { asCodeOwner: false, requestedReviewer: { login: "carol" } },
+    ] },
+    reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }, { isResolved: false }] },
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [
+      { name: "build", status: "COMPLETED", conclusion: "FAILURE", isRequired: true },
+      { name: "lint", status: "IN_PROGRESS", conclusion: null, isRequired: true },
+      { name: "docs", status: "COMPLETED", conclusion: "FAILURE", isRequired: false },
+      { name: "format", status: "COMPLETED", conclusion: "SKIPPED", isRequired: true },
+      { context: "ci/legacy", state: "SUCCESS", isRequired: true },
+      { context: "deploy", state: "PENDING", isRequired: true },
+    ] } } } }] },
+  });
+  assert.deepEqual(blocked.blockers, [
+    "1 more approving review required.",
+    "Waiting on code owner review from @org/owners.",
+    "Resolve 2 conversations.",
+    "Required checks failed: build.",
+    "Required checks pending: lint, deploy.",
+    "Required checks have not reported: DCO.",
+  ]);
+  const restricted = await run({ reviewDecision: "APPROVED" }, [[{ type: "update" }]]);
+  assert.deepEqual(restricted.blockers, ["Only users who can bypass the target branch rules can merge into it."]);
+  const changes = await run({ reviewDecision: "CHANGES_REQUESTED", latestOpinionatedReviews: { nodes: [{ state: "CHANGES_REQUESTED", author: { login: "bob" } }] } }, [[]]);
+  assert.deepEqual(changes.blockers, ["Changes requested by @bob."]);
+  const unrequired = await run({ reviewThreads: { nodes: [{ isResolved: false }] } }, [[]]);
+  assert.deepEqual(unrequired.blockers, ["Required checks or branch rules have not passed."], "conversations block only when a rule requires resolution");
 });
 
 test("GitHub's preferred merge method is used only when the repository and branch permit it", async () => {
@@ -81,7 +126,7 @@ test("native stack merge scope includes open downstack layers in order and exclu
   assert.deepEqual(current.prs, [{ number: 1, headSha: "head-1" }, { number: 2, headSha: "head-2" }]);
   assert.equal(current.baseRefName, "main");
   nodes.find((n) => n.position === 1).pullRequest.isDraft = true;
-  assert.match((await readMergeOptions(stub([repository(stacked)]).run, ref)).reason, /draft/);
+  assert.match((await readMergeOptions(stub([repository(stacked)]).run, ref)).blockers[0], /draft/);
   stacked.stack.entries.pageInfo.hasNextPage = true;
   await assert.rejects(readMergeOptions(stub([repository(stacked)]).run, ref), /complete merge scope/);
 });
@@ -127,10 +172,10 @@ test("merge methods intersect repository settings and every active target-branch
   assert.deepEqual((await readMergeOptions(stub([response], [[{ type: "required_linear_history" }]]).run, ref)).methods, ["squash", "rebase"]);
   const incompatible = await readMergeOptions(stub([repository()], [[pullRequestRule(["rebase"])]]).run, ref);
   assert.deepEqual(incompatible.methods, []);
-  assert.match(incompatible.reason, /do not allow a common merge method/);
+  assert.match(incompatible.blockers[0], /do not allow a common merge method/);
   const queue = await readMergeOptions(stub([response], [[{ type: "merge_queue", parameters: { merge_method: "SQUASH" } }]]).run, ref);
   assert.deepEqual(queue.methods, ["squash"]);
-  assert.match(queue.reason, /requires a merge queue/);
+  assert.match(queue.blockers[0], /requires a merge queue/);
   const branch = stub([repository({ ...pr, baseRefName: "release/v1" })]);
   await readMergeOptions(branch.run, ref);
   assert.match(branch.calls[1].args.at(-1), /branches\/release%2Fv1\?/);

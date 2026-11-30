@@ -24,7 +24,7 @@ const resize = async (width) => act(() => {
 });
 const { fireEvent, act, waitFor } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot: sdkRenderSlot } = await import("@get-bb/plugin-sdk/testing/app");
-const mergeOptions = { methods: ["squash"], defaultMethod: "squash", reason: null, headSha: "head", baseRefName: "main", prs: [{ number: 1, headSha: "head" }] };
+const mergeOptions = { methods: ["squash"], defaultMethod: "squash", blockers: [], headSha: "head", baseRefName: "main", prs: [{ number: 1, headSha: "head" }] };
 const renderSlot = (slot, props, options) => sdkRenderSlot(slot, props, { ...options, rpc: { review_merge_options: () => mergeOptions, review_description: () => ({ body: "Description", canEdit: false }), review_conversation: () => ({ comments: [], reviews: [], events: [], fetchedAt: 0 }), ...options?.rpc } });
 const app = await loadPluginApp(() => import("../app.tsx"));
 const { queryClient, reviewKey } = await import("../lib/query-client.ts");
@@ -189,15 +189,21 @@ test("confirmation adopts the valid default when merge options change before cli
   } finally { slot.lifecycle.unmount(); }
 });
 
-test("merge stays disabled for blockers or a head that has not been reviewed", async () => {
-  for (const options of [{ ...mergeOptions, reason: "Mark draft pull requests ready before merging." }, { ...mergeOptions, headSha: "new-head" }]) {
+test("merge stays disabled for blockers or a head that has not been reviewed, and shows why on click", async () => {
+  for (const options of [{ ...mergeOptions, blockers: ["Mark draft pull requests ready before merging."] }, { ...mergeOptions, headSha: "new-head" }]) {
     queryClient.clear();
     const slot = renderSlot(app.navPanels[0], { subPath: "review" }, { rpc: {
       reviews_list: () => ({ reviews: [] }), reviews_get: () => detail, review_seen: () => ({ ok: true }), review_merge_options: () => options,
     } });
     try {
       assert.equal((await slot.findByRole("button", { name: "Squash and merge", exact: true })).disabled, true);
-      assert.ok(slot.getByRole("button", { name: "Squash and merge", exact: true }).title.includes(options.reason ?? "Refresh the PR to review its latest changes before merging."));
+      const reason = options.blockers[0] ?? "Refresh the PR to review its latest changes before merging.";
+      const why = slot.getByRole("button", { name: "Why merging is blocked" });
+      assert.equal(slot.queryByText(reason), null);
+      await act(async () => { fireEvent.click(why); });
+      assert.ok(slot.getByText(reason));
+      await act(async () => { fireEvent.click(why); });
+      assert.equal(slot.queryByText(reason), null);
       assert.equal(slot.queryByText("Refresh merge options"), null);
     } finally { slot.lifecycle.unmount(); }
   }
