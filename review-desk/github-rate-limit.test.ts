@@ -149,3 +149,12 @@ test("last successful request can exhaust quota without losing its data, and mut
   await assert.rejects(f.run("gh", ["api", "-X", "PUT", "repos/o/r/pulls/1/merge"]), /Requests paused/);
   assert.equal(f.calls.length, 2);
 });
+
+test("pause messages name the exhausted quota", async () => {
+  const f = fixture();
+  f.respond(async () => ({ ...limited, stdout: headers(200, { "X-RateLimit-Remaining": "0", "X-RateLimit-Resource": "graphql", "X-RateLimit-Reset": String(Date.UTC(2026, 9, 17) / 1000 + 60) }, limited.stdout) }));
+  await assert.rejects(f.run("gh", api), /\(graphql quota exhausted\)\. Requests paused/);
+  f.advance(120_000);
+  f.respond(async () => ({ ...limited, stdout: headers(403, { "Retry-After": "60" }, '{"message":"You have exceeded a secondary rate limit"}'), code: 1 }));
+  await assert.rejects(f.run("gh", api), /\(secondary limit, HTTP 403\)/);
+});

@@ -19,12 +19,13 @@ export function createReadCache(db: Database.Database, exists: (id: string) => b
     if (bytes > 4 * 1024 * 1024) return;
     const previous = get.get(id, key);
     put.run(id, key, json, bytes, Date.now());
-    // Retain at most 64 MiB and 2048 entries across all reviews.
+    // Retain at most 64 MiB of content across all reviews. Content keys are JSON arrays
+    // addressed by exact revisions and can be rebuilt locally. Named entries such as merge
+    // options are bounded by the review count, so warming diffs never evicts GitHub reads.
     db.exec(`DELETE FROM read_cache WHERE rowid IN (
       SELECT rowid FROM (
-        SELECT rowid, SUM(bytes) OVER (ORDER BY fetched_at DESC, rowid DESC) AS total,
-          ROW_NUMBER() OVER (ORDER BY fetched_at DESC, rowid DESC) AS position FROM read_cache
-      ) WHERE total > 67108864 OR position > 2048
+        SELECT rowid, SUM(bytes) OVER (ORDER BY fetched_at DESC, rowid DESC) AS total FROM read_cache WHERE key LIKE '[%'
+      ) WHERE total > 67108864
     )`);
     if (previous?.json !== json) changed(id, key);
   }
