@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useCallback, useRef, useState, type PointerEvent } from "react";
 
 /**
  * Row swipes on touch screens, like a mail app: a short swipe right defers
@@ -12,8 +12,8 @@ export type SwipeAction = "tomorrow" | "backlog" | "done";
 const SHORT_PX = 64;
 /** A swipe right this far across the row, or at least twice SHORT_PX, is a long one. */
 const LONG_FRACTION = 0.55;
-/** Movement before deciding between a swipe and a scroll. */
-const SLOP_PX = 8;
+/** Movement before deciding between a swipe and a scroll, below the browser's own threshold for starting a scroll. */
+const SLOP_PX = 6;
 
 /** What letting go after moving `dx` pixels across a row `width` wide would do. */
 export function swipeAction(dx: number, width: number): SwipeAction | null {
@@ -42,6 +42,17 @@ export function useRowSwipe(onSwipe: ((action: SwipeAction) => void) | null) {
   const [offset, setOffset] = useState({ dx: 0, width: 0 });
   const gesture = useRef<Gesture | null>(null);
   const swiped = useRef(false);
+  // Pointer events cannot stop a scroll, and without this the browser can
+  // still start one partway through a swipe and cancel it. React's touch
+  // listeners are passive, hence a native one.
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const blockScroll = (event: TouchEvent) => {
+      if (gesture.current?.horizontal === true) event.preventDefault();
+    };
+    element.addEventListener("touchmove", blockScroll, { passive: false });
+    return () => element.removeEventListener("touchmove", blockScroll);
+  }, []);
   const reset = () => {
     gesture.current = null;
     setOffset({ dx: 0, width: 0 });
@@ -50,6 +61,7 @@ export function useRowSwipe(onSwipe: ((action: SwipeAction) => void) | null) {
     onSwipe === null
       ? {}
       : {
+          ref,
           onPointerDown(event: PointerEvent<HTMLElement>) {
             swiped.current = false;
             if (event.pointerType !== "touch") return;
@@ -62,7 +74,7 @@ export function useRowSwipe(onSwipe: ((action: SwipeAction) => void) | null) {
             const dx = event.clientX - current.x;
             const dy = event.clientY - current.y;
             if (current.horizontal === null) {
-              if (Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return;
+              if (Math.hypot(dx, dy) < SLOP_PX) return;
               current.horizontal = Math.abs(dx) > Math.abs(dy);
               if (!current.horizontal) {
                 gesture.current = null;
