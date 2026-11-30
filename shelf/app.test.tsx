@@ -348,7 +348,6 @@ describe("ShelfList", () => {
     expect(within(dialog).getByText("topn.md")).toBeTruthy();
     expect(within(dialog).getByText("notes/a.md")).toBeTruthy();
     expect(within(dialog).getByText("More files not listed.")).toBeTruthy();
-    expect(within(dialog).getByText(/will be deleted/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive and delete files" }));
     await waitFor(() => expect(handlers.archive).toHaveBeenCalledWith({ threadId: "d" }));
   });

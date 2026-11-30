@@ -42,7 +42,6 @@ export function ReviewDialog({
               <h3 className="font-medium text-foreground">
                 {environment.label}
                 {environment.status === "trash" && <span className="font-normal text-muted-foreground"> · goes to trash</span>}
-                {environment.status === "delete" && <span className="font-normal text-destructive"> · will be deleted</span>}
               </h3>
               {environment.status === "blocked" ? (
                 <p className="text-muted-foreground">{environment.reason}</p>
