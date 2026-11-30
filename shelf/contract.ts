@@ -30,16 +30,17 @@ const problemSchema = z.discriminatedUnion("status", [
   z.object({
     environmentId: z.string(),
     label: z.string(),
-    status: z.literal("blocked"),
-    // Records saved before `kind` existed are checked again within minutes.
-    kind: z.enum(["files", "unchecked"]).default("unchecked"),
-    reason: z.string(),
+    status: z.literal("delete"),
+    files: z.array(z.string()),
+    truncated: z.boolean(),
   }),
+  z.object({ environmentId: z.string(), label: z.string(), status: z.literal("blocked"), reason: z.string() }),
 ]);
 
 export const blockedSchema = z.object({
   summary: z.string(),
-  trashable: z.boolean(),
+  // Records saved in an older shape read as not archivable until the pass checks them again.
+  archivable: z.boolean().default(false),
   environments: z.array(problemSchema),
 });
 

@@ -102,16 +102,17 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
 
   /**
    * Archives a Done tree when nothing would be lost, or when the only loss
-   * is unsaved work Workspaces keeps in its trash and `allowTrash` is set.
+   * is work the user agreed to let go of (`anyway`): unsaved work Workspaces
+   * keeps in its trash, or a personal workspace's files, which are deleted.
    * Otherwise it saves why. It gives up quietly when the user changed the
    * record while the check ran.
    */
-  async function tryArchive(rootId: string, live: Live, allowTrash: boolean): Promise<ArchiveResult | null> {
+  async function tryArchive(rootId: string, live: Live, anyway: boolean): Promise<ArchiveResult | null> {
     const started = store.record(rootId);
     if (started?.doneAt == null) return null;
     const blocked = await checkArchive(bb.sdk, rootId, live.facts);
     if (store.record(rootId)?.doneAt !== started.doneAt) return null;
-    if (blocked === null || (allowTrash && blocked.trashable)) {
+    if (blocked === null || (anyway && blocked.archivable)) {
       const { archivedThreadIds } = await bb.sdk.threads.archive({ threadId: rootId });
       store.remove([rootId]);
       // Later checks in the same pass must see these environments leave.
@@ -128,7 +129,7 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     store.put({ ...emptyRecord(rootId), keptAt: Date.now() });
   }
 
-  async function markDone(threadId: string, allowTrash: boolean): Promise<ArchiveResult> {
+  async function markDone(threadId: string, anyway: boolean): Promise<ArchiveResult> {
     const live = await loadLive();
     const tree = await idleTreeFor(threadId, live);
     const existing = store.record(tree.root.id);
@@ -136,7 +137,7 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
       store.put({ ...emptyRecord(tree.root.id), doneAt: Date.now(), doneBy: "user" });
     }
     try {
-      const result = await tryArchive(tree.root.id, live, allowTrash);
+      const result = await tryArchive(tree.root.id, live, anyway);
       if (result === null) throw new Error("The thread changed while Shelf checked it. Try again.");
       return result;
     } finally {
@@ -358,18 +359,18 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
           summary: "Mark a thread done, and archive it when nothing would be lost",
           options: {
             ...threadOption,
-            "allow-trash": {
+            anyway: {
               type: "boolean",
-              description: "Archive even with unsaved work in a workspace. Workspaces moves it to its trash.",
+              description: "Archive even with unsaved work. Workspaces moves a workspace's unsaved work to its trash. A personal workspace's files are deleted.",
             },
             json: { type: "boolean", description: "Print JSON" },
           },
           async run(input, ctx) {
-            const result = await markDone(targetThread(input.options.thread, ctx.threadId), input.options["allow-trash"] === true);
+            const result = await markDone(targetThread(input.options.thread, ctx.threadId), input.options.anyway === true);
             const text =
               result.status === "archived"
                 ? `Archived ${result.archivedThreadIds.length} thread(s).`
-                : `Kept on Done: ${result.blocked.summary}.${result.blocked.trashable ? " Pass --allow-trash to archive anyway." : ""}`;
+                : `Kept on Done: ${result.blocked.summary}.${result.blocked.archivable ? " Pass --anyway to archive anyway." : ""}`;
             return reply(input.options.json === true, result, text);
           },
         }),
