@@ -224,9 +224,10 @@ Recall reusable HTML first, and check it against the current record before
 presenting it again. Author new visuals as self-contained UTF-8 HTML under 5 MiB
 with inline CSS, JavaScript, and assets, and no companion files or relative
 imports. Reflow or split diagrams at narrow widths instead of shrinking their
-labels. Use BB variables such as `var(--background)` and `var(--foreground)`. With
-a browser, check rendering at 360px and in dark mode, every chapter and control,
-and console errors. Otherwise inspect the file and disclose
+labels. Use BB variables such as `var(--background)` and `var(--foreground)`.
+Set body text to `var(--font-size)`, the size of chat messages, and keep headings
+within about 1.4 times it. With a browser, check rendering at 360px and in dark
+mode, every chapter and control, and console errors. Otherwise inspect the file and disclose
 that rendering was not verified.
 
 Present visuals, charts, diagrams, mockups, and reports as self-contained HTML in

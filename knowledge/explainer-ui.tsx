@@ -89,6 +89,12 @@ function useThemeCss() {
             return value.trim() ? `--${name}:${value};` : "";
           })
           .join("");
+      // Explainers size body text with --font-size, the size of chat messages.
+      // BB sets it in rem, which an explainer that resizes its root would rescale.
+      const textSm = style.getPropertyValue("--text-sm").trim();
+      const fontSize = textSm.endsWith("rem")
+        ? `${parseFloat(textSm) * parseFloat(style.fontSize)}px`
+        : textSm;
       const scheme =
         style.colorScheme === "dark" || style.colorScheme === "light"
           ? style.colorScheme
@@ -99,7 +105,7 @@ function useThemeCss() {
       const palette = chartColors[scheme]
         .map((color, index) => `--chart-${index + 2}:${color};`)
         .join("");
-      const css = `:root{${variables}${palette}color-scheme:${scheme};}`;
+      const css = `:root{${variables}--font-size:${fontSize};${palette}color-scheme:${scheme};}`;
       setTheme((previous) =>
         previous?.css === css ? previous : { css, colorScheme: scheme },
       );

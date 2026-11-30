@@ -67,7 +67,7 @@ function RecordEditor({
       onSubmit={submit}
       className="space-y-4 rounded-lg border border-border p-4"
     >
-      <h2 className="text-base font-medium">Edit knowledge</h2>
+      <h2 className="font-medium">Edit knowledge</h2>
       <p className="text-sm text-muted-foreground">
         Keep the context, evidence, and limitations another task will need.
       </p>
@@ -192,11 +192,11 @@ function KnowledgePage({ subPath }: PluginNavPanelProps) {
     };
   }, [route, target, rpc, report]);
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="h-full overflow-y-auto text-sm">
       <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold">Knowledge</h1>
+            <h1 className="text-base font-semibold">Knowledge</h1>
             <p className="text-sm text-muted-foreground">
               Useful results, independent of the session that produced them.
             </p>
@@ -232,12 +232,12 @@ function KnowledgePage({ subPath }: PluginNavPanelProps) {
             }}
           />
         ) : detail ? (
-          <article className="space-y-4 rounded-lg border border-border p-5">
+          <article className="space-y-4 rounded-lg border border-border p-5 leading-relaxed">
             <div className="text-xs text-muted-foreground">
               Updated {new Date(detail.record.updatedAt).toLocaleDateString()}
             </div>
             <div className="flex items-start justify-between gap-3">
-              <h2 className="text-lg font-medium">{detail.record.title}</h2>
+              <h2 className="font-medium">{detail.record.title}</h2>
               <Button
                 variant="ghost"
                 size="icon"
