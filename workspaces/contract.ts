@@ -62,6 +62,34 @@ export type ChangesResult = z.infer<typeof changesResultSchema>;
 /** A file's patch, or null when it is too large to show. */
 const patchSchema = z.object({ patch: z.string().nullable() }).strict();
 
+/**
+ * Work that only exists in a workspace folder: a tracked file changed since
+ * HEAD, an untracked file git does not ignore, another file in the folder,
+ * or a clone with uncommitted or unpushed work. `repo` is null for the last two.
+ */
+export const unsavedItemSchema = z
+  .object({
+    repo: z.string().nullable(),
+    path: z.string().min(1),
+    kind: z.enum(["changed", "untracked", "extra", "clone"]),
+  })
+  .strict();
+export type UnsavedItem = z.infer<typeof unsavedItemSchema>;
+
+const unsavedListSchema = z.object({ entries: z.array(unsavedItemSchema), truncated: z.boolean() }).strict();
+
+/** Whether removing a thread's workspace would move work to the trash. */
+export const unsavedWorkResultSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("clean") }).strict(),
+  z.object({ status: z.literal("unsaved"), entries: z.array(unsavedItemSchema), truncated: z.boolean() }).strict(),
+  z.object({ status: z.literal("unavailable"), reason: z.string().min(1) }).strict(),
+]);
+export type UnsavedWorkResult = z.infer<typeof unsavedWorkResultSchema>;
+
+const trashEntrySchema = z
+  .object({ pathKey: z.string().min(1), path: z.string().min(1), trashedAt: z.number(), files: z.number().int() })
+  .strict();
+
 export const hostContract = defineRpcContract({
   /** Names of the main clones the project offers: the project folder itself, or its direct children. */
   scan: {
@@ -91,10 +119,30 @@ export const hostContract = defineRpcContract({
       .object({ path: z.string().min(1), created: z.array(repoNameSchema) })
       .strict(),
   },
-  /** Deletes every worktree, uncommitted work included, then the folder. Branches stay. */
+  /**
+   * Moves the folder's unsaved work to the trash, then deletes every
+   * worktree and the folder. Branches stay. `trashed` counts what moved.
+   */
   remove: {
     input: z.object({ pathKey: z.string().min(1) }).strict(),
-    output: z.object({}).strict(),
+    output: z.object({ trashed: z.number().int() }).strict(),
+  },
+  unsaved: {
+    input: z.object({ root: z.string().min(1) }).strict(),
+    output: unsavedListSchema,
+  },
+  /** Moves `from`'s trashed work into the workspace `pathKey`. */
+  restoreTrash: {
+    input: z.object({ from: z.string().min(1), pathKey: z.string().min(1) }).strict(),
+    output: z.object({ found: z.boolean(), problems: z.array(z.string()) }).strict(),
+  },
+  listTrash: {
+    input: z.object({}).strict(),
+    output: z.object({ entries: z.array(trashEntrySchema) }).strict(),
+  },
+  pruneTrash: {
+    input: z.object({ days: z.number().int().min(0) }).strict(),
+    output: z.object({ removed: z.array(z.string()) }).strict(),
   },
   /** Changes in each repo under `root`, or in `root` itself when it is a repo. */
   changes: {
@@ -121,5 +169,10 @@ export const rpcContract = defineRpcContract({
   diff: {
     input: z.object({ threadId: z.string().min(1), ...fileRequest }).strict(),
     output: patchSchema,
+  },
+  /** For other plugins: what archiving this environment's last thread would move to the trash. */
+  unsavedWork: {
+    input: z.object({ environmentId: z.string().min(1) }).strict(),
+    output: unsavedWorkResultSchema,
   },
 });

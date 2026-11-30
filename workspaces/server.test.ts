@@ -15,10 +15,12 @@ function fakeHost() {
   const workspaces = new Map<string, Set<string>>();
   const removed: unknown[] = [];
   const branches: unknown[] = [];
+  const trash = { trashed: 0, restore: { found: false, problems: [] as string[] } };
   return {
     workspaces,
     removed,
     branches,
+    trash,
     call({ method, input }: ExperimentalFakeHostRpcCall) {
       const args = input as { pathKey: string; repos: { name: string }[] };
       switch (method) {
@@ -40,7 +42,15 @@ function fakeHost() {
         case "remove":
           removed.push(input);
           workspaces.delete(args.pathKey);
-          return {};
+          return { trashed: trash.trashed };
+        case "restoreTrash":
+          return trash.restore;
+        case "unsaved":
+          return { entries: [{ repo: "alpha", path: "draft.txt", kind: "untracked" }], truncated: false };
+        case "listTrash":
+          return { entries: [{ pathKey: "thr_1-1", path: "/data/trash/thr_1-1", trashedAt: 0, files: 2 }] };
+        case "pruneTrash":
+          return { removed: ["thr_1-1"] };
         case "changes":
           return { repos: [{ name: "alpha", branch: "bb/task", base: null, files: [], truncated: false, error: null }] };
         case "diff":
@@ -88,7 +98,7 @@ function restoreContext(previousKey: string, pathKey: string) {
   } as never;
 }
 
-function removeContext(pathKey: string) {
+function removeContext(pathKey: string, steps: string[] = []) {
   return {
     environment: null,
     hostId: "host_1",
@@ -96,7 +106,7 @@ function removeContext(pathKey: string) {
     pathKey,
     resource: null,
     attempt: 1,
-    report: { step: () => {}, log: () => {} },
+    report: { step: (text: string) => steps.push(text), log: () => {} },
     signal: new AbortController().signal,
   } as never;
 }
@@ -340,5 +350,77 @@ describe("Changes panel", () => {
       status: "unavailable",
       reason: "This thread has no workspace folder right now.",
     });
+  });
+});
+
+describe("trash", () => {
+  it("says how much unsaved work a removal moved to the trash", async () => {
+    const { host, provider } = await load();
+    await provider.create(createContext());
+    host.trash.trashed = 3;
+    const steps: string[] = [];
+
+    expect(await provider.remove(removeContext("thr_1-1", steps))).toEqual({ status: "removed" });
+    expect(steps).toEqual(["Moved 3 unsaved items to the trash"]);
+  });
+
+  it("brings trashed work back on restore and reports what stayed behind", async () => {
+    const { harness, host, provider } = await load();
+    await provider.create(createContext());
+    host.trash.restore = { found: true, problems: ["alpha: the changes did not apply"] };
+    const steps: string[] = [];
+    const context = { ...(restoreContext("thr_1-1", "thr_1-2") as object), report: { step: (text: string) => steps.push(text), log: () => {} } };
+
+    expect(await provider.restore!(context as never)).toMatchObject({ status: "created" });
+    const call = harness.inspection.experimental_hostRpcCalls.find(({ method }) => method === "restoreTrash");
+    expect(call?.input).toEqual({ from: "thr_1-1", pathKey: "thr_1-2" });
+    expect(steps.at(-1)).toBe("Restored unsaved work from the trash, except: alpha: the changes did not apply");
+  });
+
+  it("tells other plugins what archiving would move to the trash", async () => {
+    const environments: Record<string, Record<string, unknown>> = {
+      env_ws: { environmentProviderId: "workspaces", hostId: "host_1", path: "/data/workspaces/thr_1-1", status: "ready" },
+      env_gone: { environmentProviderId: "workspaces", hostId: "host_1", path: null, status: "destroyed" },
+      env_other: { environmentProviderId: "personal-workspace", hostId: "host_1", path: "/p", status: "ready" },
+    };
+    const { harness } = await load({
+      environments: { get: async ({ environmentId }: { environmentId: string }) => environments[environmentId] },
+    });
+
+    expect(await harness.behavior.callRpc("unsavedWork", { environmentId: "env_ws" })).toEqual({
+      status: "unsaved",
+      entries: [{ repo: "alpha", path: "draft.txt", kind: "untracked" }],
+      truncated: false,
+    });
+    expect(await harness.behavior.callRpc("unsavedWork", { environmentId: "env_gone" })).toEqual({ status: "clean" });
+    expect(await harness.behavior.callRpc("unsavedWork", { environmentId: "env_other" })).toMatchObject({
+      status: "unavailable",
+    });
+  });
+
+  it("prunes the trash daily on every machine that has workspaces, by the retention setting", async () => {
+    const list = vi.fn(async () => [{ hostId: "host_1" }, { hostId: "host_2" }, { hostId: "host_1" }]);
+    const { harness } = await load({ environments: { list } });
+
+    await harness.behavior.runSchedule("prune-trash");
+
+    const calls = harness.inspection.experimental_hostRpcCalls.filter(({ method }) => method === "pruneTrash");
+    expect(calls.map(({ hostId, input }) => [hostId, input])).toEqual([
+      ["host_1", { days: 90 }],
+      ["host_2", { days: 90 }],
+    ]);
+  });
+
+  it("lists and empties the trash from the CLI", async () => {
+    const { harness } = await load({ environments: { list: async () => [{ hostId: "host_1" }] } });
+
+    const listed = await harness.behavior.runCli(["trash"], {} as never);
+    expect(listed.stdout).toContain("thr_1-1");
+    expect(listed.stdout).toContain("2 files");
+
+    const emptied = await harness.behavior.runCli(["empty-trash", "--older-than", "0"], {} as never);
+    expect(emptied.stdout).toBe("Deleted thr_1-1\n");
+    const prune = harness.inspection.experimental_hostRpcCalls.find(({ method }) => method === "pruneTrash");
+    expect(prune?.input).toEqual({ days: 0 });
   });
 });

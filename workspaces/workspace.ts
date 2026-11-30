@@ -117,9 +117,9 @@ export async function ensureWorkspace(args: {
 }
 
 /**
- * Removes the workspace like bb's own Worktree provider does: each worktree
- * is deleted with its uncommitted work, and its branch stays. Committing and
- * pushing is the agent's job. Everything else in the folder is deleted too.
+ * Deletes each worktree, keeping its branch, and then everything else in the
+ * folder. Run `moveToTrash` first to keep the unsaved work. Committing and
+ * pushing is the agent's job.
  */
 export async function removeWorkspace(root: string): Promise<void> {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => null);
@@ -432,7 +432,7 @@ ${rows || "| (none yet) | | |"}
 - The branch tracks nothing. Commit and push yourself, to whichever remote and branch the task needs, for example \`git push -u <remote> HEAD\`.
 - Before working in a repo, read its own \`AGENTS.md\` or \`CLAUDE.md\` if it has one.
 - To add another repo from the project, run \`bb workspaces add <repo>\` or \`bb workspaces add <repo>@<start>\`. A start is a branch, \`<remote>/<branch>\`, a tag, a commit, or \`#<n>\` for a pull or merge request.
-- When this workspace is removed, its folders are deleted, uncommitted work included. Branches and their commits stay in the repos.
+- When this workspace is removed, its unsaved work moves to a trash folder and comes back if the thread is unarchived. Ignored files are deleted. Branches and their commits stay in the repos.
 `;
   await writeAtomically(path.join(root, "AGENTS.md"), agents);
   await writeAtomically(path.join(root, "CLAUDE.md"), "@AGENTS.md\n");
