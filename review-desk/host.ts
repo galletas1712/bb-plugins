@@ -1,11 +1,11 @@
 // bb-plugin-review-desk — host entry. Runs on the machine that holds the
 // repository: git for refs and diffs, gh for GitHub. No plugin storage here.
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
-import { hostContract, type ChangedFile, type GhPrStatus } from "./host-contract";
+import { hostContract, remoteMatches, type ChangedFile, type GhPrStatus } from "./host-contract";
 import { fetchPullRequestStack, probeStacks } from "./stack-fetch";
 import { fetchOwnPullRequests } from "./own-prs";
 import { fetchPrStatuses } from "./pr-statuses";
@@ -198,6 +198,22 @@ export default experimental_defineHostEntry({
     gh_merge_options(input) { return readMergeOptions(run, input, input.freshPolicy); },
     gh_merge(input) { return mergePr(run, input); },
     gh_merge_result(input) { return readMergeResult(run, input); },
+    async repo_find({ root, owner, repo }) {
+      const matches = async (dir: string) => {
+        if (!existsSync(path.join(dir, ".git"))) return false;
+        const origin = await git(dir, ["remote", "get-url", "origin"], true);
+        return remoteMatches(origin.stdout.trim(), owner, repo);
+      };
+      if (await matches(root)) return { repoPath: root };
+      if (existsSync(root)) {
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          const dir = path.join(root, entry.name);
+          if (await matches(dir)) return { repoPath: dir };
+        }
+      }
+      return { repoPath: null };
+    },
     async repo_clone({ owner, repo, dest }, context) {
       const target = dest === "" ? path.join(context.experimental_paths.dataDir, "repos", `${owner}__${repo}`) : dest;
       return inRepository(target, async () => {

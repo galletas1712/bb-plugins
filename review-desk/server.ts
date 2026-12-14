@@ -16,6 +16,7 @@ import {
   ghReviewSchema,
   ghThreadSchema,
   hostContract,
+  remoteMatches,
   prStackEntrySchema,
   prStackSchema,
   ownPrsSchema,
@@ -612,12 +613,6 @@ function parsePrRef(ref: string): { owner: string; repo: string; number: number 
   return null;
 }
 
-function remoteMatches(remote: string | null, owner: string, repo: string): boolean {
-  if (remote === null) return false;
-  const normalized = remote.replace(/\.git$/, "").toLowerCase();
-  return normalized.endsWith(`${owner}/${repo}`.toLowerCase());
-}
-
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -1050,7 +1045,9 @@ export default async function plugin(bb: BbPluginApi) {
       const detail = await bb.sdk.projects.get({ projectId: project.id });
       const sources = (detail as { sources?: { type: string; path: string; hostId: string; isDefault: boolean }[] }).sources ?? [];
       const source = sources.find((s) => s.type === "local_path" && s.isDefault) ?? sources.find((s) => s.type === "local_path");
-      if (source) return { repoPath: source.path, hostId: source.hostId, projectId: project.id };
+      if (!source) continue;
+      const { repoPath } = await host.call("repo_find", { root: source.path, owner, repo }, { hostId: source.hostId });
+      if (repoPath) return { repoPath, hostId: source.hostId, projectId: project.id };
     }
     const hostId = await primaryHostId();
     const cloned = await host.call("repo_clone", { owner, repo, dest: "" }, { hostId, timeoutMs: REPO_SETUP_TIMEOUT_MS });

@@ -8,6 +8,23 @@ import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/
 import host from "./host";
 import { diffStats } from "./lib/diff-stats";
 
+test("project lookup checks the root and immediate checkouts by origin", async () => {
+  const root = mkdtempSync(join(tmpdir(), "review-desk-project-"));
+  const harness = experimental_createHostEntryHarness(host);
+  const find = (path: string, repo: string) => harness.experimental_call("repo_find", { root: path, owner: "NVIDIA", repo });
+  try {
+    for (const [folder, owner] of [["arx", "otherNVIDIA"], ["checkout", "nvidia"]]) {
+      const dir = join(root, folder);
+      execFileSync("git", ["init", "-q", dir]);
+      execFileSync("git", ["-C", dir, "remote", "add", "origin", `git@github.com:${owner}/arx.git`]);
+    }
+    const repoPath = join(root, "checkout");
+    assert.deepEqual(await find(root, "arx"), { repoPath });
+    assert.deepEqual(await find(repoPath, "arx"), { repoPath });
+    assert.deepEqual(await find(root, "missing"), { repoPath: null });
+  } finally { await harness.experimental_dispose(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test("rename-aware git totals exclude pure moves and count edits to renamed files", async () => {
   const repo = mkdtempSync(join(tmpdir(), "review-desk-moves-"));
   const harness = experimental_createHostEntryHarness(host);
