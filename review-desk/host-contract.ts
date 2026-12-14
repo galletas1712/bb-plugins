@@ -5,6 +5,11 @@ import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { mergeInputSchema, mergeOptionsSchema, mergeResultSchema } from "./merge-contract";
 
+export function remoteMatches(remote: string | null, owner: string, repo: string): boolean {
+  const slug = remote?.replace(/\/$/, "").replace(/\.git$/i, "").split(/[/:]/).slice(-2).join("/");
+  return slug?.toLowerCase() === `${owner}/${repo}`.toLowerCase();
+}
+
 export const changedFileSchema = z.object({
   path: z.string(),
   oldPath: z.string().nullable(),
@@ -187,6 +192,10 @@ export const hostContract = defineRpcContract({
   repo_release: {
     input: z.object({ repoPath: z.string(), worktree: z.string().min(1) }),
     output: z.object({ ok: z.literal(true) }),
+  },
+  repo_find: {
+    input: z.object({ root: z.string(), owner: z.string(), repo: z.string() }),
+    output: z.object({ repoPath: z.string().nullable() }),
   },
   repo_clone: {
     input: z.object({ owner: z.string(), repo: z.string(), dest: z.string() }),
