@@ -151,6 +151,14 @@ const reviewIdSchema = z.object({ reviewId: z.string() });
 const prActionSchema = prRefSchema.extend({ action: z.enum(["close", "ready", "draft"]) });
 
 export const rpcContract = defineRpcContract({
+  render_failure: {
+    input: z.object({
+      view: z.enum(["list", "review", "file"]),
+      kind: z.enum(["TypeError", "RangeError", "SyntaxError", "Error"]),
+      frames: z.array(z.string().max(128).regex(/^[\w.-]+\.js:\d+:\d+$/)).max(8),
+    }),
+    output: z.null(),
+  },
   reviews_list: { input: z.null(), output: z.object({ reviews: z.array(reviewSummarySchema), discoveryError: z.string().nullable().default(null) }) },
   reviews_open: { input: z.object({ ref: z.string().trim().min(1) }), output: z.object({ review: reviewSchema }) },
   reviews_get: {
@@ -1647,6 +1655,10 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   bb.rpc.register(rpcContract, {
+    render_failure: ({ view, kind, frames }) => {
+      bb.log.warn(`render failure in ${view}: ${kind} ${frames.join(" ")}`);
+      return null;
+    },
     reviews_list: listReviews,
     reviews_open: async ({ ref }) => ({ review: await openReview(ref) }),
     reviews_get: ({ reviewId, path, prefetch }) => reviewDetail(reviewId, path, prefetch),

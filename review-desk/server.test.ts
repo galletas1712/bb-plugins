@@ -1057,3 +1057,14 @@ test("standalone stack discovery is cached for a minute instead of repeating on 
     assert.deepEqual([count("gh_stack"), count("gh_stack_probe")], [1, 1]);
   } finally { Date.now = now; await f.harness.lifecycle.dispose(); }
 });
+
+test("render diagnostics log bounded bundle locations without accepting arbitrary error text", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "review-desk" });
+  try {
+    await plugin(bb);
+    const report = { view: "file", kind: "SyntaxError", frames: ["app.js:2:60032"] };
+    await harness.behavior.callRpc("render_failure", report);
+    assert.ok(harness.logEntries.some(entry => entry.message.includes("render failure in file: SyntaxError app.js:2:60032")));
+    await assert.rejects(harness.behavior.callRpc("render_failure", { ...report, frames: ["private/path.js:1:1"] }));
+  } finally { await harness.lifecycle.dispose(); }
+});
