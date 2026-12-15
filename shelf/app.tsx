@@ -13,7 +13,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_threadList({
     id: "shelf",
     title: "Shelf",
-    description: "Active, Working, Later, Backlog and Done shelves. Done threads archive when nothing would be lost.",
+    description: "Needs you, Active, Working, Later, Backlog and Done shelves. Done threads archive when nothing would be lost.",
     component: ShelfList,
   });
 

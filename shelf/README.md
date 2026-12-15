@@ -1,8 +1,10 @@
 # Shelf
 
-A sidebar thread list that sorts every open thread, from every project, onto five shelves, and archives finished threads when nothing would be lost.
+A sidebar thread list that sorts every open thread, from every project, onto six shelves, and archives finished threads when nothing would be lost.
 
 ```
+Needs you ───────────── 1
+  ▌ Restore ordering question  dynamo          5m
 Active ──────────────── 2
   ◐ Fix restore race           dynamo
   ◐ Benchmark B200 restore     dynamo · +3
@@ -21,13 +23,14 @@ Done ─────────────────── 1
 
 | Shelf | What is on it |
 | --- | --- |
+| Needs you | Threads that wait on you: a question or approval is pending, a message failed to send, or a thread failed and you have not looked yet. A sub-thread counts for its parent. The thread shows here whether it is running, deferred, or neither, and leaves once you answer or look. Newest first. The shelf is hidden while it is empty. |
 | Active | Threads whose agent is running now, including background agents, commands, workflows, and plan mode. |
 | Working | Everything else you have not filed, newest activity first. Unread threads have a bold title. Unread never moves a thread. |
-| Later | Threads you deferred. Each has a return time and the shelf is sorted by it. At that time the thread goes back to Working marked **Woke** until you open it. A question or a failure in the thread brings it back early. New output only makes the title bold. |
-| Backlog | Threads set aside with no return time, most recent first. They stay until you pick them up: once you read new output in one, it goes back to Working. A question or a failure shows it on Working. Auto-done never touches Backlog. |
+| Later | Threads you deferred. Each has a return time and the shelf is sorted by it. At that time the thread goes back to Working marked **Woke** until you open it. A question or a failure in the thread shows it on Needs you before then. New output only makes the title bold. |
+| Backlog | Threads set aside with no return time, most recent first. They stay until you pick them up: once you read new output in one, it goes back to Working. A question or a failure shows it on Needs you. Auto-done never touches Backlog. |
 | Done | Threads marked done that could not be archived yet, each with a red edge and a short reason: **N unsaved files** (Workspaces can keep them in its trash), **Folder has files** (a personal workspace, whose files archiving deletes for good), **Can't check**, or **Needs a look** when several apply. Tap the reason for the details. Everything else marked done is archived at once. Turn on **Archived** in the Done header to list archived threads below them, most recently archived first, 50 at a time with **Show more archived**. Their age is the time since they were archived, and **Unarchive** brings one back to Working with a fresh auto-done clock. The switch is remembered per browser. |
 
-Each shelf has its own color so sections stand apart: Active is washed green, Later yellow, Backlog orange, and Done gray. Working stays plain. Running threads show on Active even when they were deferred, and cannot be filed, because Later or Backlog would hide a live agent and Done would stop it. File them once they finish. Pinned threads are not treated specially.
+Each shelf has its own color so sections stand apart: Needs you is amber and the strongest, Active is washed green, Later yellow, Backlog orange, and Done gray. Working stays plain. Running threads show on Active even when they were deferred. Pinned threads are not treated specially.
 
 Rows spend no width on status icons. A bar on the left edge is amber when the thread or one of its sub-threads waits on you, red when something failed or a Done thread could not be archived, and dim gray when there is output you have not read, which also makes the title bold. The title runs up to its age. Rows with sub-threads get a toggle on the left, centered on the row: the number of sub-threads. Every row keeps that column, so all titles start at the same place. Active, Later, Backlog, and Done can collapse, and each browser remembers which shelves are collapsed and which rows are expanded.
 
@@ -39,7 +42,21 @@ Filing takes one action, and each offers Undo in a toast:
 | Backlog | List | Long swipe right, more than half the row |
 | Done | Check | Swipe left |
 
-The row slides with your finger and shows what letting go would do. Active and Done rows do not swipe. Rows on Later or Backlog also offer **Back to Working**. On a Done row, **Review** lists what blocks the archive. Right click or long press a row for bb's thread menu without **Archive**, since archiving goes through Done and its check for unsaved work. The menu in the thread header is bb's own and still has Archive, because plugins cannot remove it. The row menu has Later with more times (in 1 hour, this evening at 18:00, tomorrow, next Monday, in 2 weeks), Backlog, Back to Working, and Done. Other times are a command away: `bb shelf later 2026-12-24T09:00`.
+The row slides with your finger and shows what letting go would do. Active and Done rows do not swipe, and Active rows have no filing buttons. Rows on Later or Backlog also offer **Back to Working**. On a Done row, **Review** lists what blocks the archive. Right click or long press a row for bb's thread menu without **Archive**, since archiving goes through Done and its check for unsaved work. The menu in the thread header is bb's own and still has Archive, because plugins cannot remove it. The row menu has Later with more times (in 1 hour, this evening at 18:00, tomorrow, next Monday, in 2 weeks), Backlog, Back to Working, and Done. Other times are a command away: `bb shelf later 2026-12-24T09:00`.
+
+## Filing a running thread
+
+Later or Backlog would hide a live agent, and Done would stop it. So a filing for a thread that is still running is held: the thread stays where it is, its row says **Done once it stops** (or Later, or Backlog), and Shelf applies the filing when the whole tree has stopped and has no messages left to send.
+
+This is how an agent files its own thread. It runs `bb shelf done` or `bb shelf later <when>` near the end of its turn, and the filing lands after its last message.
+
+A held filing is dropped, and the thread stays open, when:
+
+- The tree stops because it needs you. A thread that asks a question is not done.
+- The thread that asked starts another turn, for example because you sent it a new message. What that turn decides stands.
+- You put the thread **Back to Working**.
+
+Archiving anyway (`bb shelf done --anyway`) gives up unsaved work, so it is refused for a running thread and is never held.
 
 ## Done and archiving
 
@@ -71,9 +88,10 @@ bb plugin config shelf set autoDoneActiveDays 15
 
 | Command | Effect |
 | --- | --- |
-| `bb shelf list [--shelf working\|active\|later\|done] [--limit N] [--json]` | Open threads with their shelf, the age of their last activity, their return time, or why they are blocked. |
-| `bb shelf later <when> [--thread <id>]` | Puts the thread on Later. `<when>` is `1h`, `evening`, `tomorrow`, `monday`, `2w`, a duration such as `30m`, `5h`, or `3d`, or a date and time such as `2026-12-24T09:00`. |
-| `bb shelf done [--thread <id>] [--anyway] [--json]` | Marks the thread done and archives it when safe. `--anyway` archives even with unsaved work: a workspace's goes to the Workspaces trash, and a personal workspace's files are deleted. |
+| `bb shelf list [--shelf needs\|active\|working\|later\|backlog\|done] [--limit N] [--json]` | Open threads with their shelf, the age of their last activity, their return time, the filing held for them, or why they are blocked. |
+| `bb shelf later <when> [--thread <id>]` | Puts the thread on Later, once it stops if it is running. `<when>` is `1h`, `evening`, `tomorrow`, `monday`, `2w`, a duration such as `30m`, `5h`, or `3d`, or a date and time such as `2026-12-24T09:00`. |
+| `bb shelf backlog [--thread <id>]` | Sets the thread aside on Backlog, once it stops if it is running. |
+| `bb shelf done [--thread <id>] [--anyway] [--json]` | Marks the thread done and archives it when safe, once it stops if it is running. `--anyway` archives even with unsaved work: a workspace's goes to the Workspaces trash, and a personal workspace's files are deleted. It is refused for a running thread. |
 | `bb shelf restore [--thread <id>]` | Puts the thread back on Working. |
 | `bb shelf preview [--days N] [--skip-check] [--limit N] [--json]` | Lists the threads auto-done would take, oldest first, and checks whether each would archive or stay on Done. Changes nothing. |
 | `bb shelf days [--json]` | The active-day count, time zone, and most recent active days. |

@@ -44,6 +44,12 @@ export const blockedSchema = z.object({
   environments: z.array(problemSchema),
 });
 
+export const heldFilingSchema = z.discriminatedUnion("shelf", [
+  z.object({ shelf: z.literal("later"), until: z.number(), by: z.string().nullable() }),
+  z.object({ shelf: z.literal("backlog"), by: z.string().nullable() }),
+  z.object({ shelf: z.literal("done"), by: z.string().nullable() }),
+]);
+
 export const recordSchema = z.object({
   threadId: z.string(),
   laterUntil: z.number().nullable(),
@@ -54,14 +60,18 @@ export const recordSchema = z.object({
   blocked: blockedSchema.nullable(),
   checkedAt: z.number().nullable(),
   keptAt: z.number().nullable(),
+  whenIdle: heldFilingSchema.nullable(),
 });
 
-/** What happened when the user asked for Done or Archive. */
-const archiveResultSchema = z.discriminatedUnion("status", [
+/** What happened when Done or Archive was asked for. `held` means the tree runs, so Done waits for it to stop. */
+const doneResultSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("archived"), archivedThreadIds: z.array(z.string()) }),
   z.object({ status: z.literal("blocked"), blocked: blockedSchema }),
+  z.object({ status: z.literal("held") }),
 ]);
-export type ArchiveResult = z.infer<typeof archiveResultSchema>;
+export type DoneResult = z.infer<typeof doneResultSchema>;
+/** What an archive attempt on a stopped tree came to. */
+export type ArchiveResult = Exclude<DoneResult, { status: "held" }>;
 
 const threadInput = z.object({ threadId: z.string().min(1) }).strict();
 
@@ -72,17 +82,17 @@ export const rpcContract = defineRpcContract({
     output: z.object({ records: z.array(recordSchema) }),
     tags: () => [SHELF_TAG],
   },
-  /** Defer a thread's tree until `until`. */
+  /** Defer a thread's tree until `until`. `held` means the tree runs, so the filing waits for it to stop. */
   later: {
     input: z.object({ threadId: z.string().min(1), until: z.number().int().positive() }).strict(),
-    output: z.object({ threadId: z.string(), laterUntil: z.number() }),
+    output: z.object({ threadId: z.string(), laterUntil: z.number(), held: z.boolean() }),
   },
   /** Set a tree aside with no return time. It stays until the user picks it up. */
-  backlog: { input: threadInput, output: z.object({ threadId: z.string() }) },
+  backlog: { input: threadInput, output: z.object({ threadId: z.string(), held: z.boolean() }) },
   /** Mark a tree done. Archives it at once when nothing would be lost. */
-  done: { input: threadInput, output: archiveResultSchema },
-  /** Archive a Done tree whose only problem is unsaved work Workspaces keeps in trash. */
-  archive: { input: threadInput, output: archiveResultSchema },
+  done: { input: threadInput, output: doneResultSchema },
+  /** Archive a Done tree whose only problem is unsaved work Workspaces keeps in trash. Never held. */
+  archive: { input: threadInput, output: doneResultSchema },
   /** Put a tree back on Working, forgetting Later, Backlog, or Done. */
   restore: { input: threadInput, output: z.object({ threadId: z.string() }) },
   /** The app reports the user's time zone, which sets where an active day starts. */

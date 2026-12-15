@@ -56,7 +56,19 @@ function thread(id: string, overrides: Partial<PluginSidebarThread> = {}): Plugi
 }
 
 function record(threadId: string, overrides: Partial<ShelfRecord>): ShelfRecord {
-  return { threadId, laterUntil: null, laterAt: null, backlogAt: null, doneAt: null, doneBy: null, blocked: null, checkedAt: null, keptAt: null, ...overrides };
+  return {
+    threadId,
+    laterUntil: null,
+    laterAt: null,
+    backlogAt: null,
+    doneAt: null,
+    doneBy: null,
+    blocked: null,
+    checkedAt: null,
+    keptAt: null,
+    whenIdle: null,
+    ...overrides,
+  };
 }
 
 const blocked = {
@@ -80,8 +92,8 @@ function render(threads: PluginSidebarThread[], records: ShelfRecord[] = [], sta
   const handlers = {
     state: vi.fn(() => ({ records })),
     setTimeZone: vi.fn((input: { timeZone: string }) => input),
-    later: vi.fn((input: { threadId: string; until: number }) => ({ threadId: input.threadId, laterUntil: input.until })),
-    backlog: vi.fn((input: { threadId: string }) => input),
+    later: vi.fn((input: { threadId: string; until: number }) => ({ threadId: input.threadId, laterUntil: input.until, held: false })),
+    backlog: vi.fn((input: { threadId: string }) => ({ ...input, held: false })),
     done: vi.fn(() => ({ status: "archived" as const, archivedThreadIds: ["a"] })),
     archive: vi.fn(() => ({ status: "archived" as const, archivedThreadIds: ["d"] })),
     restore: vi.fn((input: { threadId: string }) => input),
@@ -123,6 +135,30 @@ describe("ShelfList", () => {
 
     const { slot: quiet } = render([thread("a")]);
     await waitFor(() => expect(shelves(quiet.container)).toEqual(["working", "done"]));
+  });
+
+  it("lists threads that need you first, running or not, and hides the section when none do", async () => {
+    const { slot } = render([
+      thread("w", { status: "active", indicator: "runtime" }),
+      thread("q", { status: "active", indicator: "waiting-for-input", hasPendingInteraction: true }),
+      thread("f", { status: "error", indicator: "unread-error", isUnread: true, lastReadAt: NOW - 2 * DAY }),
+      thread("a"),
+    ]);
+    await waitFor(() => expect(shelves(slot.container)).toEqual(["needs", "active", "working", "done"]));
+    const needs = slot.container.querySelector('[data-shelf="needs"]') as HTMLElement;
+    expect(needs.getAttribute("aria-label")).toBe("Needs you");
+    expect(within(needs).getByText("Thread q")).toBeTruthy();
+    expect(within(needs).getByText("Thread f")).toBeTruthy();
+    expect(within(rowOf("Thread q")).getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(within(rowOf("Thread q")).queryByRole("button", { name: "Back to Working" })).toBeNull();
+  });
+
+  it("says on a running row which shelf it goes to once it stops", async () => {
+    render(
+      [thread("w", { status: "active", indicator: "runtime" })],
+      [record("w", { whenIdle: { shelf: "done", by: "w" } })],
+    );
+    expect(await screen.findByText("Done once it stops")).toBeTruthy();
   });
 
   it("folds sub-threads into their parent and shows them on request", async () => {

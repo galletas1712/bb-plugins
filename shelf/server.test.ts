@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server";
 
 const HOUR = 60 * 60 * 1000;
@@ -253,7 +253,7 @@ describe("Later and restore", () => {
     w.thread("a");
     w.thread("child", { parentThreadId: "a" });
     const { harness } = await load(w);
-    expect(await call(harness, "later", { threadId: "child", until: NOW + DAY })).toEqual({ threadId: "a", laterUntil: NOW + DAY });
+    expect(await call(harness, "later", { threadId: "child", until: NOW + DAY })).toEqual({ threadId: "a", laterUntil: NOW + DAY, held: false });
     expect(await records(harness)).toMatchObject([{ threadId: "a", laterUntil: NOW + DAY, laterAt: NOW }]);
     await harness.behavior.emitThreadEvent("thread.unarchived", { thread: makeThreadResponse({ id: "a" }) });
     expect(await records(harness)).toMatchObject([{ threadId: "a", laterUntil: null, keptAt: NOW }]);
@@ -278,14 +278,15 @@ describe("Later and restore", () => {
     expect((await harness.behavior.runCli(["list", "--shelf", "backlog"])).stdout).toMatch(/^old\tbacklog\t/m);
   });
 
-  it("refuses to file a thread while it or a sub-thread is working", async () => {
+  it("refuses to archive anyway while the thread or a sub-thread is working", async () => {
     const w = world();
     w.thread("a");
     w.thread("c", { parentThreadId: "a", status: "active" });
     const { harness } = await load(w);
-    await expect(call(harness, "later", { threadId: "a", until: NOW + HOUR })).rejects.toThrow(/still working/);
-    await expect(call(harness, "done", { threadId: "a" })).rejects.toThrow(/still working/);
+    await expect(call(harness, "archive", { threadId: "a" })).rejects.toThrow(/still working/);
+    expect((await harness.behavior.runCli(["done", "--thread", "a", "--anyway"])).exitCode).not.toBe(0);
     expect(w.threads.get("a")!.archivedAt).toBeNull();
+    expect(await records(harness)).toEqual([]);
   });
 
   it("restore puts a Done tree back on Active", async () => {
@@ -296,6 +297,103 @@ describe("Later and restore", () => {
     await call(harness, "done", { threadId: "a" });
     await call(harness, "restore", { threadId: "a" });
     expect(await records(harness)).toMatchObject([{ threadId: "a", doneAt: null, keptAt: NOW }]);
+  });
+});
+
+describe("filing a running thread", () => {
+  /** The thread's turn ends: its last output lands, it goes idle, and Shelf's pass runs. */
+  async function stop(w: ReturnType<typeof world>, harness: Harness, id: string, overrides: Partial<Row> = {}) {
+    Object.assign(w.threads.get(id)!, { status: "idle", latestAttentionAt: Date.now(), ...overrides });
+    vi.setSystemTime(Date.now() + 2_000);
+    await harness.behavior.runSchedule("pass");
+  }
+
+  it("holds Done until the thread stops, then archives it", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    const { harness } = await load(w);
+    expect(await call(harness, "done", { threadId: "a" })).toEqual({ status: "held" });
+    expect(await records(harness)).toMatchObject([{ threadId: "a", doneAt: null, whenIdle: { shelf: "done", by: null } }]);
+    expect((await harness.behavior.runCli(["list"])).stdout).toMatch(/^a\tactive\tdone once it stops\t/m);
+    await harness.behavior.runSchedule("pass");
+    expect(w.threads.get("a")!.archivedAt).toBeNull();
+
+    await stop(w, harness, "a");
+    expect(w.threads.get("a")!.archivedAt).not.toBeNull();
+    expect(await records(harness)).toEqual([]);
+  });
+
+  it("lets an agent file its own thread from the CLI, with what it writes afterwards", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    const { harness } = await load(w);
+    const result = await harness.behavior.runCli(["later", "3d"], { threadId: "a" });
+    expect(result.stdout).toMatch(/^a goes on Later until .* once it stops\.$/m);
+    expect(await records(harness)).toMatchObject([{ threadId: "a", laterUntil: null, whenIdle: { shelf: "later", until: NOW + 3 * DAY, by: "a" } }]);
+
+    // The user reads along, so the final message is read at once. The thread still goes on Later.
+    await stop(w, harness, "a", { latestAttentionAt: NOW + 1_000, lastReadAt: NOW + 1_000 });
+    expect(await records(harness)).toMatchObject([{ threadId: "a", laterUntil: NOW + 3 * DAY, laterAt: NOW + 2_000, whenIdle: null }]);
+    expect((await harness.behavior.runCli(["list"])).stdout).toMatch(/^a\tlater\tuntil /m);
+  });
+
+  it("keeps a held filing through a sub-thread's work and queued messages", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    w.thread("c", { parentThreadId: "a", status: "active" });
+    const { harness } = await load(w);
+    expect(await call(harness, "backlog", { threadId: "a" })).toEqual({ threadId: "a", held: true });
+    await stop(w, harness, "a");
+    expect(await records(harness)).toMatchObject([{ backlogAt: null, whenIdle: { shelf: "backlog" } }]);
+    await stop(w, harness, "c", { queuedWork: "waiting" });
+    expect(await records(harness)).toMatchObject([{ backlogAt: null, whenIdle: { shelf: "backlog" } }]);
+    await stop(w, harness, "c", { queuedWork: "none" });
+    expect(await records(harness)).toMatchObject([{ threadId: "a", backlogAt: NOW + 6_000, whenIdle: null }]);
+  });
+
+  it("drops a held filing when the thread stops with a question", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    const { harness } = await load(w);
+    await harness.behavior.runCli(["done"], { threadId: "a" });
+    await stop(w, harness, "a", { hasPendingInteraction: true });
+    expect(w.threads.get("a")!.archivedAt).toBeNull();
+    expect(await records(harness)).toEqual([]);
+    expect((await harness.behavior.runCli(["list"])).stdout).toMatch(/^a\tneeds\t/m);
+  });
+
+  it("drops a held filing when the thread that asked starts a new turn", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    w.thread("b", { status: "active" });
+    w.thread("c", { parentThreadId: "b", status: "active" });
+    const { harness } = await load(w);
+    await harness.behavior.runCli(["done"], { threadId: "a" });
+    await harness.behavior.runCli(["done"], { threadId: "c" });
+    expect(await records(harness)).toMatchObject([{ threadId: "a", whenIdle: { by: "a" } }, { threadId: "b", whenIdle: { by: "c" } }]);
+
+    // Another thread's turn changes nothing. A queued message that reaches the asking thread does.
+    await harness.behavior.emitThreadEvent("thread.active", { thread: makeThreadResponse({ id: "b" }) });
+    expect(await records(harness)).toHaveLength(2);
+    await harness.behavior.emitThreadEvent("message.dispatched", { entry: makeQueueEntry({ threadId: "c" }) });
+    await harness.behavior.emitThreadEvent("thread.active", { thread: makeThreadResponse({ id: "a" }) });
+    expect((await records(harness)).map((record) => (record as { whenIdle?: unknown }).whenIdle)).toEqual([null, null]);
+
+    await stop(w, harness, "a");
+    await stop(w, harness, "c");
+    await stop(w, harness, "b");
+    expect(w.threads.get("a")!.archivedAt).toBeNull();
+    expect(w.threads.get("b")!.archivedAt).toBeNull();
+  });
+
+  it("forgets a held filing when the user puts the thread back on Working", async () => {
+    const w = world();
+    w.thread("a", { status: "active" });
+    const { harness } = await load(w);
+    await call(harness, "done", { threadId: "a" });
+    await call(harness, "restore", { threadId: "a" });
+    await stop(w, harness, "a");
+    expect(w.threads.get("a")!.archivedAt).toBeNull();
   });
 });
 

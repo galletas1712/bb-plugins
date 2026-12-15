@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { blockedSchema } from "./contract.js";
+import { blockedSchema, heldFilingSchema } from "./contract.js";
 import type { ShelfRecord } from "./model.js";
 
 /** Append only: never edit or reorder a statement that has shipped. */
@@ -19,6 +19,7 @@ export const MIGRATIONS = [
   `ALTER TABLE records ADD COLUMN backlog_at INTEGER`,
   // Blocked reasons changed shape (archivable, delete verdicts). Check them again on the next pass.
   `UPDATE records SET checked_at = NULL WHERE blocked IS NOT NULL`,
+  `ALTER TABLE records ADD COLUMN when_idle TEXT`,
 ];
 
 interface RecordRow {
@@ -31,6 +32,7 @@ interface RecordRow {
   blocked: string | null;
   checked_at: number | null;
   kept_at: number | null;
+  when_idle: string | null;
 }
 
 /** Shelf's saved state: decisions per root thread, the active days, and a few settings of its own. */
@@ -50,14 +52,18 @@ export class Store {
   put(record: ShelfRecord): void {
     this.db
       .prepare(
-        `INSERT INTO records (thread_id, later_until, later_at, backlog_at, done_at, done_by, blocked, checked_at, kept_at)
-         VALUES (@threadId, @laterUntil, @laterAt, @backlogAt, @doneAt, @doneBy, @blocked, @checkedAt, @keptAt)
+        `INSERT INTO records (thread_id, later_until, later_at, backlog_at, done_at, done_by, blocked, checked_at, kept_at, when_idle)
+         VALUES (@threadId, @laterUntil, @laterAt, @backlogAt, @doneAt, @doneBy, @blocked, @checkedAt, @keptAt, @whenIdle)
          ON CONFLICT(thread_id) DO UPDATE SET
            later_until = excluded.later_until, later_at = excluded.later_at, backlog_at = excluded.backlog_at, done_at = excluded.done_at,
            done_by = excluded.done_by, blocked = excluded.blocked, checked_at = excluded.checked_at,
-           kept_at = excluded.kept_at`,
+           kept_at = excluded.kept_at, when_idle = excluded.when_idle`,
       )
-      .run({ ...record, blocked: record.blocked === null ? null : JSON.stringify(record.blocked) });
+      .run({
+        ...record,
+        blocked: record.blocked === null ? null : JSON.stringify(record.blocked),
+        whenIdle: record.whenIdle === null ? null : JSON.stringify(record.whenIdle),
+      });
   }
 
   remove(threadIds: Iterable<string>): number {
@@ -104,6 +110,7 @@ export class Store {
 
 function toRecord(row: RecordRow): ShelfRecord {
   const blocked = row.blocked === null ? null : blockedSchema.safeParse(JSON.parse(row.blocked));
+  const whenIdle = row.when_idle === null ? null : heldFilingSchema.safeParse(JSON.parse(row.when_idle));
   return {
     threadId: row.thread_id,
     laterUntil: row.later_until,
@@ -114,5 +121,6 @@ function toRecord(row: RecordRow): ShelfRecord {
     blocked: blocked?.success ? blocked.data : null,
     checkedAt: row.checked_at,
     keptAt: row.kept_at,
+    whenIdle: whenIdle?.success ? whenIdle.data : null,
   };
 }

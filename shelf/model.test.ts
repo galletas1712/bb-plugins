@@ -7,6 +7,7 @@ import {
   descendantsOf,
   environmentsToRetire,
   groupTrees,
+  heldFilingOutcome,
   isAutoDoneDue,
   isRecordSpent,
   parseLaterTime,
@@ -52,6 +53,7 @@ function record(threadId: string, overrides: Partial<ShelfRecord> = {}): ShelfRe
     blocked: null,
     checkedAt: null,
     keptAt: null,
+    whenIdle: null,
     ...overrides,
   };
 }
@@ -91,6 +93,17 @@ describe("placeTree", () => {
     expect(placeTree(tree(thread("a")), undefined, NOW)).toEqual({ shelf: "working", woke: false });
   });
 
+  it("puts a tree that needs the user on Needs you, even while it runs", () => {
+    const asking = thread("a", { hasPendingInteraction: true });
+    expect(placeTree(tree(asking), undefined, NOW)).toEqual({ shelf: "needs", woke: false });
+    expect(placeTree(tree({ ...asking, status: "active" }), undefined, NOW).shelf).toBe("needs");
+    const childAsking = thread("child", { parentThreadId: "a", hasPendingInteraction: true });
+    expect(placeTree(tree(thread("a", { status: "active" }), childAsking), undefined, NOW).shelf).toBe("needs");
+    const failed = thread("a", { status: "error", latestAttentionAt: NOW - HOUR });
+    expect(placeTree(tree(failed), undefined, NOW).shelf).toBe("needs");
+    expect(placeTree(tree({ ...failed, lastReadAt: NOW }), undefined, NOW).shelf).toBe("working");
+  });
+
   it("keeps Later until its time, then wakes the tree until it is opened", () => {
     const deferred = record("a", { laterAt: NOW - DAY, laterUntil: NOW + HOUR });
     expect(placeTree(tree(thread("a")), deferred, NOW)).toEqual({ shelf: "later", woke: false });
@@ -105,9 +118,9 @@ describe("placeTree", () => {
     const newOutput = thread("a", { latestAttentionAt: NOW - HOUR, lastReadAt: NOW - 2 * DAY });
     expect(placeTree(tree(newOutput), deferred, NOW).shelf).toBe("later");
     const asking = thread("a", { hasPendingInteraction: true, latestAttentionAt: NOW - HOUR });
-    expect(placeTree(tree(asking), deferred, NOW)).toEqual({ shelf: "working", woke: true });
+    expect(placeTree(tree(asking), deferred, NOW).shelf).toBe("needs");
     const childFailed = thread("child", { parentThreadId: "a", queuedWork: "failed" });
-    expect(placeTree(tree(thread("a"), childFailed), deferred, NOW).shelf).toBe("working");
+    expect(placeTree(tree(thread("a"), childFailed), deferred, NOW).shelf).toBe("needs");
   });
 
   it("returns Later early once the user picks the tree up and reads its new output", () => {
@@ -123,7 +136,7 @@ describe("placeTree", () => {
     expect(placeTree(tree(newOutput), shelved, NOW).shelf).toBe("backlog");
     expect(isRecordSpent(tree(newOutput), shelved, NOW)).toBe(false);
     const asking = thread("a", { hasPendingInteraction: true, latestAttentionAt: NOW - HOUR });
-    expect(placeTree(tree(asking), shelved, NOW).shelf).toBe("working");
+    expect(placeTree(tree(asking), shelved, NOW).shelf).toBe("needs");
     const pickedUp = thread("a", { latestAttentionAt: NOW - HOUR, lastReadAt: NOW - HOUR });
     expect(isRecordSpent(tree(pickedUp), shelved, NOW)).toBe(true);
   });
@@ -137,9 +150,27 @@ describe("placeTree", () => {
   it("keeps Done until the tree gets something new", () => {
     const done = record("a", { doneAt: NOW - HOUR, doneBy: "user" });
     expect(placeTree(tree(thread("a")), done, NOW).shelf).toBe("done");
+    expect(placeTree(tree(thread("a", { hasPendingInteraction: true })), done, NOW).shelf).toBe("done");
     const newer = thread("a", { latestAttentionAt: NOW - 10 * 60_000 });
     expect(placeTree(tree(newer), done, NOW).shelf).toBe("working");
     expect(isRecordSpent(tree(newer), done, NOW)).toBe(true);
+  });
+});
+
+describe("heldFilingOutcome", () => {
+  it("waits while the tree runs or has messages to send, then files", () => {
+    expect(heldFilingOutcome(tree(thread("a", { status: "active" })))).toBe("wait");
+    expect(heldFilingOutcome(tree(thread("a"), thread("child", { parentThreadId: "a", liveActivity: 1 })))).toBe("wait");
+    expect(heldFilingOutcome(tree(thread("a", { queuedWork: "waiting" })))).toBe("wait");
+    expect(heldFilingOutcome(tree(thread("a")))).toBe("file");
+  });
+
+  it("lapses when the tree stopped because it needs the user", () => {
+    expect(heldFilingOutcome(tree(thread("a", { hasPendingInteraction: true })))).toBe("lapse");
+    expect(heldFilingOutcome(tree(thread("a", { queuedWork: "failed" })))).toBe("lapse");
+    expect(heldFilingOutcome(tree(thread("a", { status: "error", latestAttentionAt: NOW })))).toBe("lapse");
+    // A question in a turn that still runs is not a stop.
+    expect(heldFilingOutcome(tree(thread("a", { status: "active", hasPendingInteraction: true })))).toBe("wait");
   });
 });
 
