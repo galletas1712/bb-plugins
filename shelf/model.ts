@@ -5,9 +5,9 @@
  * reduce bb's thread rows to `ThreadFacts` and ask this module.
  */
 
-/** Active: agents running now. Working: open threads the user has not filed. */
-export type Shelf = "active" | "working" | "later" | "backlog" | "done";
-export const SHELVES: readonly Shelf[] = ["active", "working", "later", "backlog", "done"];
+/** Needs you: something waits on the user. Active: agents running now. Working: open threads the user has not filed. */
+export type Shelf = "needs" | "active" | "working" | "later" | "backlog" | "done";
+export const SHELVES: readonly Shelf[] = ["needs", "active", "working", "later", "backlog", "done"];
 
 export type ThreadStatus = "pending" | "starting" | "active" | "stopping" | "idle" | "error";
 export type QueuedWork = "none" | "waiting" | "failed";
@@ -30,6 +30,16 @@ export interface ThreadFacts {
   liveActivity: number;
 }
 
+/** A request to put a tree on Later, Backlog, or Done. */
+export type Filing = { shelf: "later"; until: number } | { shelf: "backlog" } | { shelf: "done" };
+
+/**
+ * A filing asked for while the tree ran. It takes effect once the tree
+ * stops. `by` is the thread that asked from inside the tree, or null. A new
+ * turn in that thread overtakes the filing.
+ */
+export type HeldFiling = Filing & { by: string | null };
+
 /** What the user decided for a tree, stored per root thread. */
 export interface ShelfRecord {
   threadId: string;
@@ -51,6 +61,8 @@ export interface ShelfRecord {
    * unarchived it. The auto-done clock starts again from here.
    */
   keptAt: number | null;
+  /** The filing that waits for the tree to stop. Null when none does. */
+  whenIdle: HeldFiling | null;
 }
 
 export interface UnsavedEntry {
@@ -169,21 +181,22 @@ export interface Placement {
 
 /**
  * Where a tree sits now. Done holds while nothing new happened after it was
- * marked done. Running work always shows on Active. Later holds until its
- * time, Backlog until the user picks the tree up, and either gives way when
- * the tree needs the user. The rest is Working.
+ * marked done. A tree that needs the user shows on Needs you, running or
+ * deferred. Other running work shows on Active. Later holds until its time
+ * and Backlog until the user picks the tree up. The rest is Working.
  */
 export function placeTree(tree: Tree, record: ShelfRecord | undefined, now: number): Placement {
   if (record?.doneAt != null && tree.latestAttentionAt <= record.doneAt) {
     return { shelf: "done", woke: false };
   }
+  if (tree.needsUser) return { shelf: "needs", woke: false };
   if (tree.working) return { shelf: "active", woke: false };
   let woke = false;
   if (record?.laterUntil != null) {
     const returnedAt = laterReturnedAt(tree, record, now);
     if (returnedAt === null) return { shelf: "later", woke: false };
     woke = (tree.root.lastReadAt ?? 0) < returnedAt;
-  } else if (record?.backlogAt != null && !tree.needsUser) {
+  } else if (record?.backlogAt != null) {
     return { shelf: "backlog", woke: false };
   }
   return { shelf: "working", woke };
@@ -194,6 +207,17 @@ export function laterReturnedAt(tree: Tree, record: ShelfRecord, now: number): n
   if (record.laterUntil === null) return null;
   if (tree.needsUser) return Math.max(record.laterAt ?? 0, tree.latestAttentionAt);
   return now >= record.laterUntil ? record.laterUntil : null;
+}
+
+/**
+ * What becomes of a held filing. It waits while the tree runs or has
+ * messages still to send. Once the tree stops it takes effect, unless the
+ * tree stopped because it needs the user, which overtakes it.
+ */
+export function heldFilingOutcome(tree: Tree): "wait" | "file" | "lapse" {
+  if (tree.working) return "wait";
+  if (tree.needsUser) return "lapse";
+  return tree.queued ? "wait" : "file";
 }
 
 /**

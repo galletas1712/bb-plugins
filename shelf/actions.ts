@@ -56,6 +56,10 @@ export function useShelfActions(): ShelfActions {
           toast(`Kept on Done: ${result.blocked.summary}`);
           return;
         }
+        if (result.status === "held") {
+          undoable("Done once it stops", () => restore(threadId));
+          return;
+        }
         // Unarchiving the root brings its sub-threads back too.
         undoable("Done and archived", () => sdk.threads.unarchive({ threadId }));
       } catch (error) {
@@ -65,16 +69,16 @@ export function useShelfActions(): ShelfActions {
     return {
       later: async (threadId, until) => {
         try {
-          await rpc.call("later", { threadId, until });
-          undoable(`Later until ${formatReturn(until, Date.now())}`, () => restore(threadId));
+          const { held } = await rpc.call("later", { threadId, until });
+          undoable(`Later until ${formatReturn(until, Date.now())}${held ? ", once it stops" : ""}`, () => restore(threadId));
         } catch (error) {
           report(error);
         }
       },
       backlog: async (threadId) => {
         try {
-          await rpc.call("backlog", { threadId });
-          undoable("Moved to Backlog", () => restore(threadId));
+          const { held } = await rpc.call("backlog", { threadId });
+          undoable(held ? "Backlog once it stops" : "Moved to Backlog", () => restore(threadId));
         } catch (error) {
           report(error);
         }

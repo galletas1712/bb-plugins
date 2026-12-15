@@ -1,11 +1,12 @@
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { SHELF_TAG, rpcContract, type ArchiveResult } from "./contract.js";
+import { SHELF_TAG, rpcContract, type ArchiveResult, type DoneResult } from "./contract.js";
 import {
   ActiveDayClock,
   activityDays,
   dayKey,
   groupTrees,
+  heldFilingOutcome,
   isAutoDoneDue,
   isRecordSpent,
   isTimeZone,
@@ -13,6 +14,7 @@ import {
   placeTree,
   relativeAge,
   SHELVES,
+  type Filing,
   type ShelfRecord,
   type ThreadFacts,
   type Tree,
@@ -91,13 +93,41 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     throw new PluginCliError(`Thread ${threadId} is not an open thread in the sidebar.`, { code: "thread_not_found" });
   }
 
-  /** The tree to file. Refused while it runs: Later would hide a live agent and Done would stop it. */
+  /** The tree to archive anyway. Refused while it runs: the archive would stop it and give up its unsaved work. */
   async function idleTreeFor(threadId: string, live: Live): Promise<Tree> {
     const tree = await rootFor(threadId, live);
     if (tree.working) {
-      throw new PluginCliError("This thread is still working. File it once it finishes.", { code: "thread_working" });
+      throw new PluginCliError("This thread is still working. Archive it once it finishes.", { code: "thread_working" });
     }
     return tree;
+  }
+
+  /**
+   * Holds a filing for a running tree and reports true. Later or Backlog
+   * would hide a live agent and Done would stop it, so the filing takes
+   * effect once the tree stops. Reports false for a stopped tree.
+   */
+  function hold(tree: Tree, filing: Filing, callerId: string | undefined): boolean {
+    if (!tree.working) return false;
+    const by = callerId !== undefined && tree.members.some((member) => member.id === callerId) ? callerId : null;
+    store.put({ ...(store.record(tree.root.id) ?? emptyRecord(tree.root.id)), whenIdle: { ...filing, by } });
+    changed();
+    return true;
+  }
+
+  /** Later or Backlog for a thread's tree, held while it runs. */
+  async function defer(
+    threadId: string,
+    filing: Exclude<Filing, { shelf: "done" }>,
+    callerId?: string,
+  ): Promise<{ threadId: string; held: boolean }> {
+    const tree = await rootFor(threadId, await loadLive());
+    const held = hold(tree, filing, callerId);
+    if (!held) {
+      store.put(filed(tree.root.id, filing, Date.now()));
+      changed();
+    }
+    return { threadId: tree.root.id, held };
   }
 
   /**
@@ -129,13 +159,12 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     store.put({ ...emptyRecord(rootId), keptAt: Date.now() });
   }
 
-  async function markDone(threadId: string, anyway: boolean): Promise<ArchiveResult> {
+  /** Done for a thread's tree, held while it runs. Archiving anyway is never held. */
+  async function markDone(threadId: string, anyway: boolean, callerId?: string): Promise<DoneResult> {
     const live = await loadLive();
-    const tree = await idleTreeFor(threadId, live);
-    const existing = store.record(tree.root.id);
-    if (existing?.doneAt == null) {
-      store.put({ ...emptyRecord(tree.root.id), doneAt: Date.now(), doneBy: "user" });
-    }
+    const tree = anyway ? await idleTreeFor(threadId, live) : await rootFor(threadId, live);
+    if (hold(tree, { shelf: "done" }, callerId)) return { status: "held" };
+    if (store.record(tree.root.id)?.doneAt == null) store.put(filed(tree.root.id, { shelf: "done" }, Date.now()));
     try {
       const result = await tryArchive(tree.root.id, live, anyway);
       if (result === null) throw new Error("The thread changed while Shelf checked it. Try again.");
@@ -158,8 +187,15 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     let dirty = recordDays(rows) > 0;
     const now = Date.now();
     const trees = groupTrees(live.facts);
-    for (const record of store.records().values()) {
+    for (let record of store.records().values()) {
       const tree = trees.get(record.threadId);
+      if (tree !== undefined && record.whenIdle !== null) {
+        const outcome = heldFilingOutcome(tree);
+        if (outcome === "wait") continue;
+        record = outcome === "file" ? filed(record.threadId, record.whenIdle, now) : { ...record, whenIdle: null };
+        store.put(record);
+        dirty = true;
+      }
       if (tree !== undefined && !isRecordSpent(tree, record, now)) continue;
       // A thread back from Later was wanted. Its auto-done clock starts again.
       if (tree !== undefined && record.laterUntil !== null) keep(record.threadId);
@@ -234,6 +270,16 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     store.addDays([dayKey(thread.lastReadAt ?? Date.now(), timeZone())]);
     passSoon();
   });
+  // A new turn in the thread that asked overtakes its held filing. What that turn decides stands.
+  const overtake = (threadId: string) => {
+    for (const record of store.records().values()) {
+      if (record.whenIdle?.by !== threadId) continue;
+      store.put({ ...record, whenIdle: null });
+      changed();
+    }
+  };
+  bb.events.on("thread.active", ({ thread }) => overtake(thread.id));
+  bb.events.on("message.dispatched", ({ entry }) => overtake(entry.threadId));
   bb.events.on("thread.idle", passSoon);
   bb.events.on("thread.failed", passSoon);
   bb.events.on("interaction.pending", passSoon);
@@ -243,17 +289,9 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
     state: async () => ({ records: [...store.records().values()] }),
     later: async ({ threadId, until }) => {
       if (until <= Date.now()) throw new Error("Pick a time in the future.");
-      const tree = await idleTreeFor(threadId, await loadLive());
-      store.put({ ...emptyRecord(tree.root.id), laterUntil: until, laterAt: Date.now() });
-      changed();
-      return { threadId: tree.root.id, laterUntil: until };
+      return { ...(await defer(threadId, { shelf: "later", until })), laterUntil: until };
     },
-    backlog: async ({ threadId }) => {
-      const tree = await idleTreeFor(threadId, await loadLive());
-      store.put({ ...emptyRecord(tree.root.id), backlogAt: Date.now() });
-      changed();
-      return { threadId: tree.root.id };
-    },
+    backlog: ({ threadId }) => defer(threadId, { shelf: "backlog" }),
     done: ({ threadId }) => markDone(threadId, false),
     archive: ({ threadId }) => markDone(threadId, true),
     restore: async ({ threadId }) => {
@@ -319,6 +357,7 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
                   latestAttentionAt: tree.latestAttentionAt,
                   laterUntil: record?.laterUntil ?? null,
                   blocked: record?.blocked?.summary ?? null,
+                  whenIdle: record?.whenIdle?.shelf ?? null,
                 };
               })
               .filter((row) => input.options.shelf === undefined || row.shelf === input.options.shelf)
@@ -328,7 +367,9 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
               const detail =
                 row.shelf === "later" && row.laterUntil !== null
                   ? `until ${new Date(row.laterUntil).toISOString()}`
-                  : row.blocked ?? relativeAge(row.latestAttentionAt, now);
+                  : row.whenIdle !== null
+                    ? `${row.whenIdle} once it stops`
+                    : row.blocked ?? relativeAge(row.latestAttentionAt, now);
               return `${row.threadId}\t${row.shelf}${row.woke ? " (woke)" : ""}\t${detail}\t${row.title}`;
             });
             if (rows.length > shown.length) lines.push(`… ${rows.length - shown.length} more. Pass --limit to see them.`);
@@ -349,10 +390,9 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
                 hint: "Use 1h, evening, tomorrow, monday, 2w, a duration such as 3d, or a date such as 2026-12-24T09:00.",
               });
             }
-            const tree = await idleTreeFor(targetThread(input.options.thread, ctx.threadId), await loadLive());
-            store.put({ ...emptyRecord(tree.root.id), laterUntil: until, laterAt: Date.now() });
-            changed();
-            return reply(false, null, `${tree.root.id} is on Later until ${new Date(until).toISOString()}.`);
+            const { threadId, held } = await defer(targetThread(input.options.thread, ctx.threadId), { shelf: "later", until }, ctx.threadId);
+            const at = new Date(until).toISOString();
+            return reply(false, null, held ? `${threadId} goes on Later until ${at} once it stops.` : `${threadId} is on Later until ${at}.`);
           },
         }),
         done: cliCommand({
@@ -366,11 +406,13 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
             json: { type: "boolean", description: "Print JSON" },
           },
           async run(input, ctx) {
-            const result = await markDone(targetThread(input.options.thread, ctx.threadId), input.options.anyway === true);
+            const result = await markDone(targetThread(input.options.thread, ctx.threadId), input.options.anyway === true, ctx.threadId);
             const text =
-              result.status === "archived"
-                ? `Archived ${result.archivedThreadIds.length} thread(s).`
-                : `Kept on Done: ${result.blocked.summary}.${result.blocked.archivable ? " Pass --anyway to archive anyway." : ""}`;
+              result.status === "held"
+                ? "Still working. It is marked done once it stops."
+                : result.status === "archived"
+                  ? `Archived ${result.archivedThreadIds.length} thread(s).`
+                  : `Kept on Done: ${result.blocked.summary}.${result.blocked.archivable ? " Pass --anyway to archive anyway." : ""}`;
             return reply(input.options.json === true, result, text);
           },
         }),
@@ -378,10 +420,8 @@ export default async function shelfPlugin(bb: BbPluginApi): Promise<void> {
           summary: "Set a thread aside on Backlog, with no return time",
           options: threadOption,
           async run(input, ctx) {
-            const tree = await idleTreeFor(targetThread(input.options.thread, ctx.threadId), await loadLive());
-            store.put({ ...emptyRecord(tree.root.id), backlogAt: Date.now() });
-            changed();
-            return reply(false, null, `${tree.root.id} is on Backlog.`);
+            const { threadId, held } = await defer(targetThread(input.options.thread, ctx.threadId), { shelf: "backlog" }, ctx.threadId);
+            return reply(false, null, held ? `${threadId} goes on Backlog once it stops.` : `${threadId} is on Backlog.`);
           },
         }),
         restore: cliCommand({
@@ -477,7 +517,26 @@ function factsOf(row: ThreadRow): ThreadFacts {
 }
 
 function emptyRecord(threadId: string): ShelfRecord {
-  return { threadId, laterUntil: null, laterAt: null, backlogAt: null, doneAt: null, doneBy: null, blocked: null, checkedAt: null, keptAt: null };
+  return {
+    threadId,
+    laterUntil: null,
+    laterAt: null,
+    backlogAt: null,
+    doneAt: null,
+    doneBy: null,
+    blocked: null,
+    checkedAt: null,
+    keptAt: null,
+    whenIdle: null,
+  };
+}
+
+/** The record that puts a stopped tree on the shelf a filing asks for. */
+function filed(threadId: string, filing: Filing, now: number): ShelfRecord {
+  const record = emptyRecord(threadId);
+  if (filing.shelf === "later") return { ...record, laterUntil: filing.until, laterAt: now };
+  if (filing.shelf === "backlog") return { ...record, backlogAt: now };
+  return { ...record, doneAt: now, doneBy: "user" };
 }
 
 function messageOf(error: unknown): string {

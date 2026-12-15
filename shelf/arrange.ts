@@ -36,8 +36,8 @@ export function factsOfSidebarThread(thread: PluginSidebarThread): ThreadFacts {
 }
 
 /**
- * Sorts the sidebar's threads onto shelves, in shelf order. Active and
- * Working show the newest activity first, Later the soonest return, and
+ * Sorts the sidebar's threads onto shelves, in shelf order. Needs you,
+ * Active, and Working show the newest activity first, Later the soonest return, and
  * Backlog the latest decision. Done shows the threads still waiting on a
  * review first, then archived threads, most recently archived first.
  */
@@ -81,6 +81,7 @@ export function arrangeShelves(
   }
   const doneAt = (row: ShelfRow) => (row.thread.isArchived ? row.thread.archivedAt : row.record?.doneAt) ?? 0;
   const order: Record<Shelf, (a: ShelfRow, b: ShelfRow) => number> = {
+    needs: (a, b) => b.latestAttentionAt - a.latestAttentionAt,
     working: (a, b) => b.latestAttentionAt - a.latestAttentionAt,
     active: (a, b) => b.latestAttentionAt - a.latestAttentionAt,
     later: (a, b) => (a.record?.laterUntil ?? 0) - (b.record?.laterUntil ?? 0),

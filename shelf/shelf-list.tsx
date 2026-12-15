@@ -23,15 +23,24 @@ import { ReviewDialog } from "./review-dialog.js";
 import { RowMenu } from "./row-menu.js";
 import { useRowSwipe, type SwipeAction } from "./swipe.js";
 
-const SHELF_LABEL: Record<Shelf, string> = { working: "Working", active: "Active", later: "Later", backlog: "Backlog", done: "Done" };
+const SHELF_LABEL: Record<Shelf, string> = {
+  needs: "Needs you",
+  working: "Working",
+  active: "Active",
+  later: "Later",
+  backlog: "Backlog",
+  done: "Done",
+};
 const COLLAPSIBLE: ReadonlySet<Shelf> = new Set(["active", "later", "backlog", "done"]);
 /**
  * Each shelf's color, filling its section edge to edge so sections stand apart
- * while scrolling: green for running agents, blue for Working, yellow for
- * Later, orange for Backlog, and gray for Done. Working is the largest, so its
- * tint is the lightest.
+ * while scrolling: amber for threads that need you, green for running agents,
+ * blue for Working, yellow for Later, orange for Backlog, and gray for Done.
+ * Needs you is the one to see first, so its tint is the strongest. Working is
+ * the largest, so its tint is the lightest.
  */
 const SHELF_TINT: Record<Shelf, string> = {
+  needs: "bg-[color-mix(in_oklch,var(--warning)_16%,transparent)]",
   active: "bg-[color-mix(in_oklch,var(--success)_8%,transparent)]",
   working: "bg-[color-mix(in_oklch,var(--primary)_6%,transparent)]",
   later: "bg-[color-mix(in_oklch,var(--attention)_8%,transparent)]",
@@ -39,6 +48,7 @@ const SHELF_TINT: Record<Shelf, string> = {
   done: "bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]",
 };
 const SHELF_INK: Record<Shelf, string> = {
+  needs: "text-foreground",
   active: "text-[var(--success)]",
   working: "text-foreground/80",
   later: "text-[var(--attention)]",
@@ -223,6 +233,7 @@ function ThreadRow({
   let detail: ReactNode = null;
   if (placement.shelf === "later" && record?.laterUntil != null) detail = `Back ${formatReturn(record.laterUntil, now)}`;
   else if (placement.shelf === "done" && !archived) detail = blocked?.summary ?? "Archiving…";
+  else if (record?.whenIdle != null) detail = `${SHELF_LABEL[record.whenIdle.shelf]} once it stops`;
 
   return (
     <div>
@@ -438,7 +449,7 @@ function RowActions({
         <>
           {shelf !== "later" && <RowButton icon="Clock" label="Tomorrow" onClick={() => onFile("tomorrow")} />}
           {shelf !== "backlog" && <RowButton icon="ListTodo" label="Backlog" onClick={() => onFile("backlog")} />}
-          {shelf !== "working" && <RowButton icon="RotateCcw" label="Back to Working" onClick={onRestore} />}
+          {(shelf === "later" || shelf === "backlog") && <RowButton icon="RotateCcw" label="Back to Working" onClick={onRestore} />}
           <RowButton icon="Check" label="Done" onClick={() => onFile("done")} />
         </>
       )}

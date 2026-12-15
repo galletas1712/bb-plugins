@@ -1,15 +1,16 @@
 ---
 name: shelf
-description: See or change where threads sit in the Shelf sidebar (Active, Working, Later, Backlog, Done), defer a thread with a return time, set it aside on Backlog, mark it done and archive it when safe, or preview auto-done. Use when the user asks to file, defer, finish, or clean up threads, or asks why a thread is on Done.
+description: See or change where threads sit in the Shelf sidebar (Needs you, Active, Working, Later, Backlog, Done), defer a thread with a return time, set it aside on Backlog, mark it done and archive it when safe, file your own thread when your turn ends, or preview auto-done. Use when the user or your instructions ask to file, defer, finish, or clean up threads, or the user asks why a thread is on Done.
 ---
 
 # Shelf
 
 Shelf is the sidebar thread list. Every open thread sits on one shelf:
 
-- **Active**: its agent is running. Running threads cannot be put on Later, Backlog, or Done (`thread_working`).
+- **Needs you**: it waits on the user. A question or approval is pending, a message failed to send, or it failed and the user has not looked. It shows here even while it runs or is deferred.
+- **Active**: its agent is running. A filing for a running thread is held and lands once it stops.
 - **Working**: everything not filed. Unread threads are bold.
-- **Later**: deferred until a return time. A question or failure brings it back early.
+- **Later**: deferred until a return time. A question or failure shows it on Needs you before then.
 - **Backlog**: set aside with no return time. It stays until the user reads new output in it. Auto-done never touches it.
 - **Done**: marked done but not archived yet, because archiving would lose work or could not be checked. The reason is short (`N unsaved files`, `Folder has files`, `Can't check`, `Needs a look`), and Review lists the details. The sidebar can also list archived threads here (the **Archived** switch in the Done header), most recently archived first.
 
@@ -27,7 +28,17 @@ Sub-threads belong to their top parent's row. Any thread in a tree acts on the w
 | `bb shelf preview [--days N] [--skip-check]` | What auto-done would archive or keep. Changes nothing. |
 | `bb shelf days` | The active-day clock. |
 
-`--thread` defaults to your own thread. Running `bb shelf done` on your own thread archives you, so do that only when the user asks.
+`--thread` defaults to your own thread.
+
+## Filing your own thread
+
+Your thread is running while you work, so `later`, `backlog`, and `done` do not move it yet. Shelf holds the filing and applies it once your thread and its sub-threads have stopped, so run the command near the end of your turn. What you write afterwards still reaches the user.
+
+- `bb shelf done` archives your thread after you stop, when nothing would be lost. Do it only when the user or your instructions ask for it.
+- If you end the turn with a question for the user, the held filing is dropped. A thread that asks something is not done.
+- If you get another turn before the filing lands, it is dropped. File again at the end of that turn if it still applies.
+- `bb shelf restore` drops a held filing.
+- `--anyway` is refused while the thread runs (`thread_working`).
 
 ## Archive safety
 

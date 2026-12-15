@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Shelf",
-    "description": "A sidebar that sorts threads onto Active, Working, Later, Backlog and Done shelves, and archives finished threads when nothing would be lost.",
+    "description": "A sidebar that sorts threads onto Needs you, Active, Working, Later, Backlog and Done shelves, and archives finished threads when nothing would be lost.",
     "branding": {
       "icon": "PanelLeft"
     },
