@@ -23,7 +23,16 @@ interface Props<T> {
   header?: ReactNode;
 }
 const panelStorage = {
-  getItem(key: string) { try { return window.localStorage.getItem(key); } catch { return null; } },
+  getItem(key: string) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const layout = JSON.parse(raw);
+      if (!Number.isFinite(layout?.source) || !Number.isFinite(layout?.rendered)) return null;
+      if (layout.source <= 0 || layout.rendered <= 0 || Math.abs(layout.source + layout.rendered - 100) > 0.01) return null;
+      return JSON.stringify({ source: layout.source, rendered: layout.rendered });
+    } catch { return null; }
+  },
   setItem(key: string, value: string) { try { window.localStorage.setItem(key, value); } catch { /* Storage is optional. */ } },
 };
 
@@ -65,7 +74,6 @@ export function DiffViewer<T>({ fileDiff, annotations, options, selected, onSele
   const measured = useRef<{ key: string; anchors: ScrollAnchor[] } | null>(null);
   const version = useRef(0);
   const items = useMemo(() => fileDiff ? [{ id: "file", type: "diff" as const, fileDiff, annotations, version: ++version.current }] : [], [fileDiff, annotations]);
-  const layout = useDefaultLayout({ id: "review-desk:markdown-panels", panelIds: ["source", "rendered"], storage: panelStorage });
 
   const synchronize = useCallback(() => {
     if (mode !== "paired") return;
@@ -196,6 +204,11 @@ export function DiffViewer<T>({ fileDiff, annotations, options, selected, onSele
   </div>;
   if (mode === "source") return source;
   if (mode === "rendered") return rendered;
+  return <PairedView source={source} rendered={rendered} scheduleSync={scheduleSync} />;
+}
+
+function PairedView({ source, rendered, scheduleSync }: { source: ReactNode; rendered: ReactNode; scheduleSync(): void }) {
+  const layout = useDefaultLayout({ id: "review-desk:markdown-panels", panelIds: ["source", "rendered"], storage: panelStorage });
   return <Group {...layout} orientation="horizontal" className="h-full min-h-0" aria-label="Source and rendered Markdown" onLayoutChange={() => scheduleSync()}>
     <Panel id="source" defaultSize="50%" minSize="25%">{source}</Panel>
     <Separator aria-label="Resize source and rendered panes" className="w-1 border-x border-border bg-muted/40 hover:bg-blue-500/40 focus-visible:bg-blue-500/40" />

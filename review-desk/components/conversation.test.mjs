@@ -29,6 +29,7 @@ const renderSlot = (slot, props, options) => sdkRenderSlot(slot, props, { ...opt
 const app = await loadPluginApp(() => import("../app.tsx"));
 const { queryClient, reviewKey } = await import("../lib/query-client.ts");
 afterEach(() => queryClient.clear());
+const openChanges = async (slot) => fireEvent.click(await slot.findByRole("button", { name: "Changes", exact: true }));
 
 const comment = (id, author, body, replyToId = null) => ({ id, author, body, replyToId, databaseId: 1, createdAt: "2026-10-05T00:00:00Z", url: null, canEdit: author === "me" });
 const thread = (id, comments, isResolved = false) => ({ id, comments, isResolved, isOutdated: false, path: "file.ts", line: 1, originalLine: 1, startLine: null, originalStartLine: null, startSide: null, subjectType: "LINE", side: "RIGHT" });
@@ -54,6 +55,8 @@ test("cached PR, merge action, description, conversation and diff remain visible
     assert.ok(slot.getByRole("heading", { name: "Review", exact: true }));
     assert.equal(slot.getByRole("button", { name: "Squash and merge", exact: true }).disabled, false);
     assert.equal(slot.queryByText("Merge…"), null);
+    assert.equal(slot.queryByLabelText("File diff"), null);
+    await openChanges(slot);
     assert.ok(slot.getByText("No textual diff."));
     fireEvent.click(slot.getByRole("button", { name: "Conversation", exact: true }));
     assert.ok(slot.getByText("Cached comment"));
@@ -83,6 +86,8 @@ test("the first PR response hydrates merge action, comments and selected patch b
   try {
     await slot.findByRole("heading", { name: "Review", exact: true });
     assert.equal(slot.getByRole("button", { name: "Squash and merge", exact: true }).disabled, false);
+    assert.equal(slot.queryByLabelText("File diff"), null);
+    await openChanges(slot);
     assert.ok(slot.getByText("No textual diff."));
     assert.equal(slot.inspection.rpcCalls.some((call) => call.method === "review_patch"), false);
     fireEvent.click(slot.getByRole("button", { name: "Conversation", exact: true }));
@@ -100,6 +105,8 @@ test("compact Markdown toolbar offers three icon modes, keeps source coordinates
     commit_file: ({ sha }) => ({ content: sha === "base" ? "# Before\n\nOld paragraph.\n" : "# After\n\nNew paragraph.\n", binary: false }),
   } });
   try {
+    window.localStorage.setItem("react-resizable-panels:review-desk:markdown-panels:source:rendered", "{bad");
+    await openChanges(slot);
     await slot.findByRole("group", { name: "Markdown diff view" });
     await slot.findByText("No textual diff.");
     const header = slot.getByRole("heading", { level: 1 }).closest("header");
@@ -513,6 +520,7 @@ test("sidebars auto-hide on small screens, preserve explicit choices through res
   let slot = mountReview(stackDetail());
   try {
     await slot.findByRole("complementary", { name: "Pull request stack" });
+    await openChanges(slot);
     assert.ok(slot.getByRole("complementary", { name: "Changed files" }));
     await resize(500);
     assert.equal(slot.queryByRole("complementary", { name: "Changed files" }), null);
@@ -532,6 +540,7 @@ test("sidebars auto-hide on small screens, preserve explicit choices through res
     slot.lifecycle.unmount(); window.innerWidth = 500;
     slot = mountReview(stackDetail());
     await slot.findByRole("complementary", { name: "Pull request stack" });
+    await openChanges(slot);
     assert.equal(slot.queryByRole("complementary", { name: "Changed files" }), null);
     assert.ok(slot.getByLabelText("Diff: 60 additions, 12 deletions"));
     fireEvent.click(slot.getAllByRole("button", { name: "Hide stack sidebar" })[0]);
@@ -545,6 +554,7 @@ test("moved files appear at both explorer locations and selecting either keeps t
   const moved = { path: "new/beta.ts", oldPath: "old/alpha.ts", status: "renamed", additions: 0, deletions: 0, binary: false, viewed: false, threadCount: 0, unresolvedCount: 0, pendingCount: 0 };
   const slot = mountReview({ ...detail, files: [moved, { ...moved, path: "added.ts", oldPath: null, status: "added" }, { ...moved, path: "deleted.ts", oldPath: null, status: "deleted" }] });
   try {
+    await openChanges(slot);
     await slot.findByRole("complementary", { name: "Changed files" });
     const old = await slot.findByRole("button", { name: /alpha.ts.*Deleted/ });
     const current = slot.getByRole("button", { name: /beta.ts.*Added/ });
@@ -633,6 +643,9 @@ test("returning to a PR refreshes counts and reloads its patch after head or bas
   } });
   try {
     await slot.findAllByLabelText("Diff: 1 additions, 0 deletions");
+    assert.equal(patches, 0);
+    await openChanges(slot);
+    await slot.findByText("No textual diff.");
     const before = patches;
     current = { ...current, review: { ...current.review, headSha: "new-head", additions: 8 }, files: [{ ...file, additions: 8 }] };
     await act(async () => { window.dispatchEvent(new window.Event("focus")); });
@@ -764,5 +777,37 @@ test("checks summarize the latest head, expand job details and never treat pendi
       await act(async () => queryClient.setQueryData(reviewKey(review.id, "detail"), { ...detail, threads: [], review: { ...review, checks: jobs } }));
       await slot.findByText(expected);
     }
+  } finally { slot.lifecycle.unmount(); }
+});
+
+test("retry drops a broken cached review and reports only diagnostic metadata", async () => {
+  queryClient.setQueryData(reviewKey(review.id, "detail"), { ...detail, pending: null });
+  const reports = [];
+  const slot = renderSlot(app.navPanels[0], { subPath: "review" }, { rpc: {
+    reviews_list: () => ({ reviews: [] }), reviews_get: () => detail, review_seen: () => ({ ok: true }),
+    render_failure: (input) => { reports.push(input); return null; },
+  } });
+  try {
+    await slot.findByText("Couldn’t display this review.");
+    assert.ok(slot.getByRole("button", { name: "Back to reviews" }));
+    assert.equal(reports[0].view, "review");
+    assert.equal(reports[0].kind, "TypeError");
+    assert.ok(reports[0].frames.every((frame) => !frame.includes("/")));
+    fireEvent.click(slot.getByRole("button", { name: "Retry" }));
+    await slot.findByRole("region", { name: "Pull request description" });
+  } finally { slot.lifecycle.unmount(); }
+});
+
+test("a failed file leaves the tree and other review tabs usable", async () => {
+  const files = ["bad.ts", "good.ts"].map(path => ({ path, oldPath: null, status: "modified", additions: 1, deletions: 0, binary: false }));
+  queryClient.setQueryData(reviewKey(review.id, "patch", "base", "head", "bad.ts"), { patch: 1 });
+  const slot = mountReview({ ...detail, files, threads: [] });
+  try {
+    await openChanges(slot);
+    await slot.findByText(/Couldn’t display this file/);
+    fireEvent.click(slot.getByRole("button", { name: /good.ts/ }));
+    await slot.findByText("No textual diff.");
+    fireEvent.click(slot.getByRole("button", { name: "Conversation", exact: true }));
+    await slot.findByRole("region", { name: "Pull request description" });
   } finally { slot.lifecycle.unmount(); }
 });

@@ -19,6 +19,7 @@ import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
 import type { CommitInfo, FileEntry, Note, PendingComment, Review, ReviewSummary, StackView, rpcContract } from "./server";
 import type { ChangedFile } from "./host-contract";
 import type { GhThread } from "./host-contract";
+import { RenderBoundary } from "./components/render-boundary";
 import { EditableBody } from "./components/editable-body";
 import { MergePr } from "./components/merge-pr";
 import { PrActions } from "./components/pr-actions";
@@ -750,13 +751,19 @@ function FileCard({ review, file, source = { kind: "pr" }, threads, pending, not
   const contents = contentQuery.data ?? null;
   const contentError = contentQuery.error ? describeError(contentQuery.error) : null;
   // BB's shared diff runtime needs full file contents to expose expansion controls.
-  const fileDiff = useMemo(() => patchDiff === null || contents === null ? patchDiff : {
-    ...parseDiffFromFile(
-      { name: patchDiff.prevName ?? patchDiff.name, contents: contents.oldContent },
-      { name: patchDiff.name, contents: contents.newContent },
-      { context: 3 },
-    ),
-    type: patchDiff.type, prevName: patchDiff.prevName,
+  const fileDiff = useMemo(() => {
+    if (!patchDiff || !contents) return patchDiff;
+    try {
+      const diff = parseDiffFromFile(
+        { name: patchDiff.prevName ?? patchDiff.name, contents: contents.oldContent },
+        { name: patchDiff.name, contents: contents.newContent },
+        { context: 3 },
+      );
+      return { ...diff, type: patchDiff.type, prevName: patchDiff.prevName };
+    } catch (error) {
+      console.warn("Review Desk could not expand the patch", error);
+      return patchDiff;
+    }
   }, [patchDiff, contents]);
   const outdatedThreads = threads.filter((thread) => thread.isOutdated);
   const resolvedThreads = threads.filter((thread) => thread.isResolved && !thread.isOutdated);
@@ -1141,7 +1148,12 @@ interface DiffDisplay { style: "unified" | "split"; wrap: boolean }
 function ReviewView({ reviewId, commit }: { reviewId: string; commit: CommitTarget | null }) {
   const { rpc, detail, error, refetch } = useReview(reviewId);
   const navigate = useBbNavigate();
-  const [tab, setTab] = useState<Tab>(commit ? "commits" : "conversation");
+  const [tab, selectTab] = useState<Tab>(commit ? "commits" : "conversation");
+  const [changesOpened, setChangesOpened] = useState(false);
+  const setTab = (next: Tab) => {
+    if (next === "changes") setChangesOpened(true);
+    selectTab(next);
+  };
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const narrowStack = useNarrow(container, 960);
   const narrowHeader = useNarrow(container);
@@ -1205,7 +1217,7 @@ function ReviewView({ reviewId, commit }: { reviewId: string; commit: CommitTarg
   const diffProps = { detail, rpc, refetch, commit, display, onOpenPrDiff: openPrDiff };
   const content = <div className="flex h-full min-h-0 flex-col">
     <div className={cn("min-h-0 flex-1", tab !== "changes" && "hidden")}>
-      <DiffPane {...diffProps} jump={diffJump} />
+      {changesOpened && <DiffPane {...diffProps} jump={diffJump} />}
     </div>
     {tab !== "changes" ? <div data-review-conversation-scroll className="min-h-0 flex-1 overflow-y-auto">
       {tab === "commits" && commit ? <CommitView reviewId={reviewId} review={review} target={commit} rpc={rpc} onNavigate={openCommit} onOpenDiff={() => setTab("changes")} /> : <div className="mx-auto max-w-4xl space-y-6 px-5 py-6">
@@ -1554,38 +1566,39 @@ function DiffPane({ detail, rpc, refetch, commit, jump, display, onOpenPrDiff }:
             </div>
           ) : null}
           {file === null ? <EmptyState>No files in this diff.</EmptyState> : (
-            <FileCard
-              key={`${reviewId}:${scope}:${file.path}:${jumpPath === file.path && jump ? `${jump.line}:${jump.side}` : ""}`}
-              review={review}
-              file={file}
-              source={source}
-              threads={inCommit ? [] : threads.filter((thread) => thread.path === file.path || thread.path === file.oldPath)}
-              pending={pendingOnFile(file.path)}
-              notes={inCommit ? [] : notesForFile(file.path)}
-              composer={inCommit || composer?.path !== file.path ? null : composer}
-              selection={selection}
-              onSelect={setSelection}
-              onOpenComposer={(path, range) => {
-                const anchor = commentSelection(range);
-                if (anchor === null) {
-                  toast.error("Select lines on one side of the diff to comment.");
-                  return;
-                }
-                if (inCommit) {
-                  onOpenPrDiff({ path, line: anchor.line, side: anchor.side === "LEFT" ? "old" : "new" });
-                  return;
-                }
-                setComposer({ kind: "composer", path, ...anchor, initial: "" });
-              }}
-              diffStyle={diffStyle}
-              wrap={display.wrap}
-              mode={mode}
-              onMode={setView}
-              target={target}
-              theme={theme}
-              actions={actions}
-              rpc={rpc}
-            />
+            <RenderBoundary file reviewId={reviewId} key={`${reviewId}:${scope}:${file.path}:${jumpPath === file.path && jump ? `${jump.line}:${jump.side}` : ""}`}>
+              <FileCard
+                review={review}
+                file={file}
+                source={source}
+                threads={inCommit ? [] : threads.filter((thread) => thread.path === file.path || thread.path === file.oldPath)}
+                pending={pendingOnFile(file.path)}
+                notes={inCommit ? [] : notesForFile(file.path)}
+                composer={inCommit || composer?.path !== file.path ? null : composer}
+                selection={selection}
+                onSelect={setSelection}
+                onOpenComposer={(path, range) => {
+                  const anchor = commentSelection(range);
+                  if (anchor === null) {
+                    toast.error("Select lines on one side of the diff to comment.");
+                    return;
+                  }
+                  if (inCommit) {
+                    onOpenPrDiff({ path, line: anchor.line, side: anchor.side === "LEFT" ? "old" : "new" });
+                    return;
+                  }
+                  setComposer({ kind: "composer", path, ...anchor, initial: "" });
+                }}
+                diffStyle={diffStyle}
+                wrap={display.wrap}
+                mode={mode}
+                onMode={setView}
+                target={target}
+                theme={theme}
+                actions={actions}
+                rpc={rpc}
+              />
+            </RenderBoundary>
           )}
         </div>
       </div>
@@ -1868,7 +1881,10 @@ function ReviewsPage({ subPath }: { subPath: string }) {
 }
 
 function ReviewsApp(props: { subPath: string }) {
-  return <QueryClientProvider client={queryClient}><ReviewsPage {...props} /></QueryClientProvider>;
+  const { reviewId } = parseReviewSubPath(props.subPath);
+  return <QueryClientProvider client={queryClient}>
+    <RenderBoundary key={reviewId} reviewId={reviewId}><ReviewsPage {...props} /></RenderBoundary>
+  </QueryClientProvider>;
 }
 
 export default definePluginApp((app) => {
